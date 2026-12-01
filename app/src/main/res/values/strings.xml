@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FreeCrack</string>
+    <string name="tab_search">Поиск</string>
+    <string name="tab_catalog">Каталог</string>
+    <string name="tab_downloads">Загрузки</string>
+</resources>
