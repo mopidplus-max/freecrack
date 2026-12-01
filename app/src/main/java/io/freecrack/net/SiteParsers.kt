@@ -55,6 +55,44 @@ internal fun Element.img(sel: String, base: String): String? =
             ?.abs(base)
     }
 
+/** Все картинки по селектору: ленивый data-src важнее src, повторы выкидываем. */
+internal fun Element.imgs(sel: String, base: String): List<String> =
+    select(sel).mapNotNull { im ->
+        (im.attr("data-src").ifBlank { im.attr("src") })
+            .takeIf { it.isNotBlank() && !it.startsWith("data:") && !it.contains("no_image") }
+            ?.abs(base)
+    }.distinct()
+
+/**
+ * Пункты списка, который идёт сразу после заголовка вида «Особенности мода».
+ * Заголовок у сайтов то <b>, то <h2>, то внутри <p> — поэтому ищем текст, а не тег.
+ */
+internal fun Document.listAfterHeading(pattern: Regex): List<String> {
+    val marker = select("b, strong, h1, h2, h3, h4")
+        .firstOrNull { pattern.containsMatchIn(it.text()) } ?: return emptyList()
+
+    var start: Element = marker
+    repeat(2) { if (start.parent()?.tagName() == "p") start = start.parent() }
+
+    val block = generateSequence(start.nextElementSibling()) { it.nextElementSibling() }
+        .take(4)
+        .firstOrNull { it.tagName() == "ul" || it.tagName() == "ol" || it.selectFirst("ul") != null }
+        ?: return emptyList()
+
+    val list = if (block.tagName() == "ul" || block.tagName() == "ol") block
+    else block.selectFirst("ul") ?: return emptyList()
+
+    return list.select("li").map { it.text().trim() }.filter { it.isNotBlank() }.take(14)
+}
+
+/** Плашки мода у androeed: «Много денег», «Без рекламы» и т.п. */
+internal fun Document.modBadges(): List<String> =
+    select("span.mod_label, span.mod_no_adv, span.mod_money, span[class^=mod_]")
+        .map { it.text().trim() }
+        .filter { it.isNotBlank() && it.length < 60 && !it.equals("mod", true) }
+        .distinct()
+        .take(10)
+
 internal fun String?.clean(): String? = this
     ?.replace('\u00A0', ' ')
     ?.replace(Regex("\\s+"), " ")
@@ -125,8 +163,10 @@ object FivePlay : SiteParser {
 
         return AppPage(
             card = card,
-            description = doc.txt("div.full-story") ?: doc.txt("div#dle-content") ?: "",
+            description = doc.txt("div.f5d-box") ?: doc.txt("div.tab-pane.text")
+                ?: doc.txt("div.full-story") ?: "",
             variants = variants,
+            modFeatures = doc.listAfterHeading(Regex("особенности мода", RegexOption.IGNORE_CASE)),
         )
     }
 }
@@ -215,6 +255,8 @@ object Androeed : SiteParser {
             ),
             description = doc.txt(".description, #description, .app_description") ?: "",
             variants = variants,
+            screenshots = doc.imgs("div.images img", site.origin),
+            modFeatures = doc.modBadges(),
         )
     }
 }
@@ -267,6 +309,13 @@ object AppDa : SiteParser {
     override fun parsePage(url: String): AppPage {
         val doc = Http.doc(url)
         val variant = doc.selectFirst("a[href*='/download/']")
+
+        val shots = doc.select("div.screens-carousel a").mapNotNull { a ->
+            a.attr("href").ifBlank { a.selectFirst("img")?.attr("data-src").orEmpty() }
+                .takeIf { it.isNotBlank() && !it.startsWith("data:") }
+                ?.abs(site.origin)
+        }.ifEmpty { doc.imgs("div.screens-carousel img", site.origin) }.distinct()
+
         return AppPage(
             card = AppCard(
                 site = site,
@@ -286,6 +335,9 @@ object AppDa : SiteParser {
                     )
                 }
             ),
+            screenshots = shots,
+            modFeatures = listOfNotNull(doc.txt("div.full-mod-info")) +
+                doc.listAfterHeading(Regex("особенности", RegexOption.IGNORE_CASE)),
         )
     }
 }
@@ -348,6 +400,10 @@ object PassGame : SiteParser {
             ),
             description = doc.txt(".post-card__description, .entry-content") ?: "",
             variants = direct,
+            screenshots = doc.imgs("div.entry-content img, div.block1_descritpion_img img", base),
+            modFeatures = listOfNotNull(
+                doc.txt("div.block1_descritpion")?.takeIf { it.length < 400 }
+            ) + doc.listAfterHeading(Regex("особенности", RegexOption.IGNORE_CASE)),
         )
     }
 }

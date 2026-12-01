@@ -60,6 +60,10 @@ data class AppPage(
     val description: String = "",
     val changelog: String = "",
     val variants: List<Variant> = emptyList(),
+    /** скриншоты в полном размере, по порядку */
+    val screenshots: List<String> = emptyList(),
+    /** «особенности мода» — пункты списка со страницы */
+    val modFeatures: List<String> = emptyList(),
 )
 
 /** Результат резолва: то, что можно скармливать загрузчику. */
