@@ -407,12 +407,12 @@ private fun CatalogPane(vm: MainViewModel) {
         ) {
             FilterChip(
                 selected = vm.category == Category.GAMES,
-                onClick = { vm.setCategory(Category.GAMES) },
+                onClick = { vm.selectCategory(Category.GAMES) },
                 label = { Text("Игры") },
             )
             FilterChip(
                 selected = vm.category == Category.APPS,
-                onClick = { vm.setCategory(Category.APPS) },
+                onClick = { vm.selectCategory(Category.APPS) },
                 label = { Text("Программы") },
             )
         }

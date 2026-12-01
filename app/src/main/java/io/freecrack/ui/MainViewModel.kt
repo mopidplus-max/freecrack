@@ -68,7 +68,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Счётчик смены категории: ответ старой категории не должен попасть в новую. */
     private var catalogGen = 0
 
-    fun setCategory(next: Category) {
+    fun selectCategory(next: Category) {
         if (next == category) return
         category = next
         catalog = emptyList()
