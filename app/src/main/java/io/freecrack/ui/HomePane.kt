@@ -294,14 +294,14 @@ private fun FiltersRow(vm: MainViewModel) {
                 item {
                     FilterChip(
                         selected = vm.genre == null,
-                        onClick = { vm.setGenre(null) },
+                        onClick = { vm.chooseGenre(null) },
                         label = { Text("Все жанры") },
                     )
                 }
                 items(vm.genres) { g ->
                     FilterChip(
                         selected = vm.genre == g,
-                        onClick = { vm.setGenre(g) },
+                        onClick = { vm.chooseGenre(g) },
                         label = { Text(g, maxLines = 1) },
                     )
                 }

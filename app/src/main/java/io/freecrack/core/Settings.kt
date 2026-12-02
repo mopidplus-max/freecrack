@@ -67,17 +67,17 @@ object Settings {
 
     // ------------------------------------------------------------ переключатели
 
-    fun setTheme(mode: ThemeMode) {
+    fun applyTheme(mode: ThemeMode) {
         theme = mode
         prefs.edit().putString("theme", mode.name).apply()
     }
 
-    fun setWifiOnly(on: Boolean) {
+    fun updateWifiOnly(on: Boolean) {
         wifiOnly = on
         prefs.edit().putBoolean("wifiOnly", on).apply()
     }
 
-    fun setHideEmpty(on: Boolean) {
+    fun updateHideEmpty(on: Boolean) {
         hideEmpty = on
         prefs.edit().putBoolean("hideEmpty", on).apply()
     }

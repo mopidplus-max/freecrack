@@ -131,7 +131,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         muted = if (site in muted) muted - site else muted + site
     }
 
-    fun setGenre(next: String?) {
+    fun chooseGenre(next: String?) {
         genre = if (genre == next) null else next
     }
 

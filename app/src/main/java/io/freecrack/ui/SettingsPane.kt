@@ -59,7 +59,7 @@ fun SettingsPane() {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
                             selected = Settings.theme == mode,
-                            onClick = { Settings.setTheme(mode) },
+                            onClick = { Settings.applyTheme(mode) },
                             label = { Text(mode.title) },
                         )
                     }
@@ -73,14 +73,14 @@ fun SettingsPane() {
                     title = "Только по Wi-Fi",
                     subtitle = "На мобильном трафике очередь встанет и дождётся сети",
                     checked = Settings.wifiOnly,
-                    onChange = Settings::setWifiOnly,
+                    onChange = Settings::updateWifiOnly,
                 )
                 Spacer(Modifier.height(10.dp))
                 ToggleRow(
                     title = "Прятать без файлов",
                     subtitle = "Убирать карточки, где на странице нет ни одного apk",
                     checked = Settings.hideEmpty,
-                    onChange = Settings::setHideEmpty,
+                    onChange = Settings::updateHideEmpty,
                 )
                 if (Settings.hiddenCount > 0) {
                     Text(
