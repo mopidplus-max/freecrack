@@ -93,10 +93,10 @@ class WebViewResolver(private val ctx: Context) {
 
             override fun onPageFinished(view: WebView, loadedUrl: String) {
                 Http.importCookies(loadedUrl)
-                // таймеры у этих сайтов от 5 до 15 секунд, поэтому три захода
-                listOf(600L, 3_000L, 8_000L, 15_000L).forEach { delay ->
+                // таймеры у этих сайтов от 5 до 15 секунд, поэтому несколько заходов
+                listOf(600L, 2_500L, 5_000L, 8_000L, 12_000L, 17_000L, 23_000L).forEach { delay ->
                     Handler(Looper.getMainLooper()).postDelayed(
-                        { scan(view, deep = delay >= 8_000L) }, delay
+                        { scan(view, deep = delay >= 5_000L) }, delay
                     )
                 }
             }
@@ -141,13 +141,20 @@ class WebViewResolver(private val ctx: Context) {
 
         const val CLICK_JS = """
             (function(){
+              // pdalife/mobdisc: кнопка сначала неактивна, после Turnstile получает ссылку
+              var b=document.querySelector('.js-dwn-btn');
+              if(b){
+                var h=b.getAttribute('href')||'';
+                var inactive=(b.className||'').indexOf('state_inactive')>=0;
+                if(h && h.charAt(0)!=='#' && !inactive){ b.click(); return 'click'; }
+              }
               var sel=['a.download[href]','.download-button','button.download','#downloadbtn',
-                       '.mf-dl a','a[href*="/download"]','a[href*="/go?t="]'];
+                       '.mf-dl a','a[href*="/download/"]','a[href*="/go?t="]'];
               for(var i=0;i<sel.length;i++){
                 var e=document.querySelector(sel[i]);
                 if(e){ e.click(); return 'ok'; }
               }
-              return 'none';
+              return 'wait';
             })()
         """
     }

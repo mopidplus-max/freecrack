@@ -78,21 +78,20 @@ def list_androeed():
     return []
 
 
-def list_appda():
-    doc, base = soup("https://appda.ru/games/vzlomannye-igry")
+def list_pdalife():
+    # каталог отдаёт всё разом, без страниц
+    doc, base = soup("https://pdalife.to/android/igry/")
     out = []
-    for el in doc.select("div.short-item"):
-        a = el.select_one("a[href]")
-        t = el.select_one(".short-title")
-        if not a or not t:
+    for el in doc.select("li.slim-app__item"):
+        a = el.select_one("a.slim-app__link[href]")
+        if not a:
             continue
-        img = el.select_one("img")
+        t = el.select_one(".slim-app__title-inner")
+        img = el.select_one("img.slim-app__picture")
         out.append({
-            "title": t.get_text(strip=True),
+            "title": (t.get_text(strip=True) if t else (a.get("title") or "").strip()),
             "url": absu(base, a["href"]),
             "icon": absu(base, img.get("data-src") or img.get("src")) if img else None,
-            "version": (el.select_one(".short-version").get_text(strip=True)
-                        if el.select_one(".short-version") else None),
         })
     return out
 
@@ -115,21 +114,6 @@ def list_passgame():
     return out
 
 
-def list_5mod():
-    doc, base = soup("https://5mod.ru/igry/")
-    out = []
-    for box in doc.select("div.short-box"):
-        a = box.select_one("div.short > a[href]")
-        t = box.select_one(".title")
-        if not a or not t:
-            continue
-        img = box.select_one(".short-img img")
-        out.append({
-            "title": t.get_text(strip=True),
-            "url": absu(base, a["href"]),
-            "icon": absu(base, img.get("src")) if img else None,
-        })
-    return out
 
 
 # ------------------------------------------------------------------ страницы
@@ -152,12 +136,20 @@ def variants_androeed(url):
     return [{"label": a.get_text(strip=True), "url": absu(base, a["href"]), "kind": "HTML_HOP"}]
 
 
-def variants_appda(url):
+def variants_pdalife(url):
     doc, base = soup(url)
-    a = doc.select_one("a[href*='/download/']")
-    if not a:
-        return []
-    return [{"label": a.get_text(strip=True), "url": absu(base, a["href"]), "kind": "HTML_HOP"}]
+    out = []
+    # кнопки BooVPN-рекламы ведут на другой домен, поэтому только /dwn/
+    for a in doc.select("a.game-versions__downloads-button[href^='/dwn/']"):
+        li = a.parent
+        mod = li.select_one(".game-versions__downloads-mod") if li else None
+        size = li.select_one(".game-versions__downloads-size") if li else None
+        label = " · ".join(x for x in [
+            mod.get_text(strip=True) if mod else "Оригинал",
+            size.get_text(strip=True) if size else None,
+        ] if x)
+        out.append({"label": label, "url": absu(base, a["href"]), "kind": "HTML_HOP"})
+    return out
 
 
 def variants_passgame(url):
@@ -174,18 +166,6 @@ def variants_passgame(url):
     return out
 
 
-def variants_5mod(url):
-    doc, base = soup(url)
-    out = []
-    for a in doc.select("a[href]"):
-        href = absu(base, a["href"])
-        if "5wip-file" in href or "apkadmin" in href:
-            out.append({
-                "label": a.get_text(strip=True) or "Скачать",
-                "url": href,
-                "kind": "XFS" if "apkadmin" in href else "HTML_HOP",
-            })
-    return out
 
 
 # ------------------------------------------------------------------ резолвер
@@ -222,16 +202,26 @@ def probe(url, referer=None, _retry=True):
     return info
 
 
-def find_direct(doc):
+def find_direct(doc, page_url=""):
     # 1) явная кнопка «скачать» — у 5wip-file реальная ссылка лежит в a.download,
     #    просто показана после таймера
     a = doc.select_one("a.download[href]")
     if a and a["href"].startswith("http"):
         return a["href"]
 
+    # 2) pdalife: на /dwn/<hash>.html кнопка — это "#/download/имя.apk".
+    #    Собираем обычный адрес, но только на самом pdalife: у хостинга
+    #    такая же разметка и ведёт в никуда.
+    if "pdalife.to" in page_url:
+        a = doc.select_one("a[href^='#/download/']")
+        if a:
+            return a["href"][1:]
+
     best = None
     for a in doc.select("a[href]"):
         href = a.get("href", "")
+        if href.startswith("#"):
+            continue  # якорь, а не файл
         if APK_RE.match(href):
             return href
         if ("dl.cgi" in href or "modsfire" in href) and best is None:
@@ -244,6 +234,10 @@ def find_direct(doc):
 
 
 CF_MARKERS = ("Just a moment", "cf_chl", "Enable JavaScript and cookies")
+
+
+class NeedsWebView(RuntimeError):
+    """Сайт защищён так, что без браузера не пройти. В приложении это делает WebView."""
 
 
 def is_cloudflare(p):
@@ -269,7 +263,10 @@ def resolve(variant, verbose=True):
         if verbose:
             print(f"    hop{hop}: {p['code']} {p['type'][:28]:28} {p['url'][:90]}")
         if is_cloudflare(p):
-            raise RuntimeError(f"cloudflare challenge на {p['url']} — нужен WebView")
+            raise NeedsWebView(f"cloudflare challenge на {p['url']}")
+        # pdalife/mobdisc: Turnstile, кнопке ссылку подставляет скрипт
+        if "data-turnstile-sitekey" in p["body"] or "js-dwn-btn" in p["body"]:
+            raise NeedsWebView(f"Turnstile на {p['url']}")
         if not p["is_html"]:
             return p
 
@@ -292,7 +289,7 @@ def resolve(variant, verbose=True):
             if fields.get("op", "").startswith("download"):
                 action = absu(p["url"], form.get("action") or "")
                 r = S.post(action, data=fields, headers={"Referer": p["url"]}, timeout=30)
-                link = find_direct(BeautifulSoup(r.text, "lxml"))
+                link = find_direct(BeautifulSoup(r.text, "lxml"), p["url"])
                 if not link:
                     raise RuntimeError("XFS не отдал ссылку")
                 url, referer = link, p["url"]
@@ -303,7 +300,7 @@ def resolve(variant, verbose=True):
             url, referer = urljoin(p["url"], meta["content"].split("url=", 1)[1]), p["url"]
             continue
 
-        link = find_direct(doc)
+        link = find_direct(doc, p["url"])
         if link:
             url, referer = urljoin(p["url"], link), p["url"]
             continue
@@ -334,7 +331,7 @@ def main():
     sites = [
         ("5play", list_5play, variants_5play),
         ("androeed", list_androeed, variants_androeed),
-        ("appda", list_appda, variants_appda),
+        ("pdalife", list_pdalife, variants_pdalife),
         ("passgame", list_passgame, variants_passgame),
     ]
 
@@ -369,6 +366,9 @@ def main():
             p = resolve(target)
             print(f"  ФАЙЛ: {filename_of(p)[:70]}")
             print(f"        {mb(p['size'])}  {p['type']}")
+            ok += 1
+        except NeedsWebView as e:
+            print(f"  ФАЙЛ: только через WebView ({e})")
             ok += 1
         except Exception as e:
             print(f"  резолв упал: {e}")

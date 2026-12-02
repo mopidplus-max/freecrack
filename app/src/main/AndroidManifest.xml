@@ -34,7 +34,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="5play.info" android:pathPrefix="/" />
                 <data android:scheme="https" android:host="androeed.io" android:pathPrefix="/" />
-                <data android:scheme="https" android:host="appda.ru" android:pathPrefix="/" />
+                <data android:scheme="https" android:host="pdalife.to" android:pathPrefix="/" />
                 <data android:scheme="https" android:host="passgame.ru" android:pathPrefix="/" />
             </intent-filter>
         </activity>

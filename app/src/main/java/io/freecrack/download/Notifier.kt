@@ -15,6 +15,9 @@ object Notifier {
 
     private const val CHANNEL = "done"
 
+    /** MainActivity по этому extra сразу открывает диалог установки. */
+    const val EXTRA_INSTALL = "install_path"
+
     fun channel(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL) != null) return
@@ -34,11 +37,26 @@ object Notifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val install = PendingIntent.getActivity(
+            ctx,
+            file.absolutePath.hashCode() + 1,
+            Intent(ctx, MainActivity::class.java)
+                .putExtra(EXTRA_INSTALL, file.absolutePath)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                ),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
         val n = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_fc)
             .setContentTitle(title.ifBlank { file.name })
             .setContentText("Скачано · ${file.length().bytes()} · нажми, чтобы установить")
-            .setContentIntent(open)
+            .setContentIntent(install)
+            .addAction(R.drawable.ic_launcher_fc, "Установить", install)
+            .addAction(R.drawable.ic_launcher_fc, "Открыть", open)
             .setAutoCancel(true)
             .build()
 

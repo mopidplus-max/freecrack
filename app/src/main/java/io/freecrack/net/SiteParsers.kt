@@ -3,6 +3,7 @@ package io.freecrack.net
 import io.freecrack.core.AppCard
 import io.freecrack.core.AppPage
 import io.freecrack.core.Category
+import io.freecrack.core.Comment
 import io.freecrack.core.Http
 import io.freecrack.core.Site
 import io.freecrack.core.Variant
@@ -18,13 +19,21 @@ interface SiteParser {
 
     val site: Site
 
-    /** null — сайт эту категорию не держит (у appda только игры). */
+    /** null — сайт эту категорию не держит или страницы кончились. */
     fun listUrl(category: Category, page: Int): String?
 
     fun parseList(doc: Document): List<AppCard>
 
     /** Страница приложения: описание + варианты загрузки. */
     fun parsePage(url: String): AppPage
+
+    /** Есть ли на странице хоть один файл. Нужно, чтобы прятать пустышки. */
+    fun hasFiles(url: String): Boolean = runCatching {
+        val doc = Http.doc(url)
+        doc.select("a[href]").any { a ->
+            a.attr("href").matches(Regex(""".*\.(apk|xapk|apks|apkm)(\?.*)?$""", RegexOption.IGNORE_CASE))
+        }
+    }.getOrDefault(true)
 
     /** Поиск. По умолчанию — GET по searchUrl и общий разбор списка. */
     fun search(query: String): List<AppCard> {
@@ -93,11 +102,45 @@ internal fun Document.modBadges(): List<String> =
         .distinct()
         .take(10)
 
+/**
+ * Комментарии. Селекторы разные у всех, но структура одна: автор, текст, время.
+ * Сейчас реально отдаёт комментарии только pdalife, остальные — через ajax.
+ */
+internal fun Document.comments(base: String, site: Site): List<Comment> {
+    val items = select("li.comment-item, li.comment, div.comment-item, .wpd-comment")
+    if (items.isEmpty()) return emptyList()
+
+    return items.mapNotNull { el ->
+        val text = el.selectFirst(
+            "p.comment__text, .comment__text, .comment-content, .wpd-comment-text, .comment-body"
+        )?.text()?.trim()?.takeIf { it.length > 1 } ?: return@mapNotNull null
+
+        val author = el.selectFirst("a.comment__user, .comment__user, .comment-author, .wpd-comment-author, .author")
+            ?.text()?.trim()?.takeIf { it.isNotBlank() } ?: "Гость"
+
+        val time = el.selectFirst("span.comment__time, time, .comment-date, .comment__date")
+            ?.text()?.trim()?.takeIf { it.isNotBlank() }
+
+        val avatar = el.selectFirst("img.b-comments__img, .comment__avatar img, img.avatar")
+            ?.let { it.attr("data-src").ifBlank { it.attr("src") } }
+            ?.takeIf { it.isNotBlank() && !it.startsWith("data:") }
+            ?.abs(base)
+
+        Comment(author = author, text = text, time = time, avatar = avatar, site = site)
+    }.distinctBy { it.author + it.text }.take(24)
+}
+
 internal fun String?.clean(): String? = this
     ?.replace('\u00A0', ' ')
     ?.replace(Regex("\\s+"), " ")
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
+
+/** pdalife ищет по адресу /search/название-через-дефисы/ */
+internal fun slug(query: String): String = query.trim().lowercase()
+    .replace(Regex("""[^\p{L}\p{N}\s-]+"""), "")
+    .replace(Regex("""\s+"""), "-")
+    .trim('-')
 
 // ---------------------------------------------------------------- 5play
 
@@ -119,6 +162,10 @@ object FivePlay : SiteParser {
         )
         parseList(Http.docFrom(html, "${site.origin}/load/"))
     }.getOrDefault(emptyList())
+
+    override fun hasFiles(url: String): Boolean = runCatching {
+        Http.doc(url).select("a[href*='files.5play.info/download/']").isNotEmpty()
+    }.getOrDefault(true)
 
     override fun parseList(doc: Document): List<AppCard> {
         val base = site.origin
@@ -158,7 +205,13 @@ object FivePlay : SiteParser {
         // download-страница на files.5play.info, из неё резолвер достанет Яндекс.Диск
         val variants = doc.select("a[href*='files.5play.info/download/']").mapNotNull { a ->
             val href = a.attr("href").abs(base)
-            Variant(label = a.text().clean() ?: "Скачать", url = href, kind = Variant.Kind.JSON_HREF, referer = url)
+            Variant(
+                label = a.text().clean() ?: "Скачать",
+                url = href,
+                kind = Variant.Kind.JSON_HREF,
+                referer = url,
+                site = site,
+            )
         }.distinctBy { it.url }
 
         return AppPage(
@@ -167,6 +220,8 @@ object FivePlay : SiteParser {
                 ?: doc.txt("div.full-story") ?: "",
             variants = variants,
             modFeatures = doc.listAfterHeading(Regex("особенности мода", RegexOption.IGNORE_CASE)),
+            comments = doc.comments(base, site),
+            sources = listOf(site),
         )
     }
 }
@@ -183,6 +238,11 @@ object Androeed : SiteParser {
 
     override fun searchUrl(query: String): String =
         "${site.origin}/search?q=" + java.net.URLEncoder.encode(query, "UTF-8")
+
+    override fun hasFiles(url: String): Boolean = runCatching {
+        val doc = Http.doc(url)
+        doc.selectFirst("a.download_button, a[href*='/download?id=']") != null
+    }.getOrDefault(true)
 
     override fun parseList(doc: Document): List<AppCard> {
         // 1) каталог отдаёт готовый JSON-LD со всеми полями — берём его
@@ -240,6 +300,7 @@ object Androeed : SiteParser {
                     url = dl.attr("href").abs(site.origin),
                     kind = Variant.Kind.HTML_HOP,
                     referer = url,
+                    site = site,
                 )
             )
         } else emptyList()
@@ -257,87 +318,115 @@ object Androeed : SiteParser {
             variants = variants,
             screenshots = doc.imgs("div.images img", site.origin),
             modFeatures = doc.modBadges(),
+            comments = doc.comments(site.origin, site),
+            sources = listOf(site),
         )
     }
 }
 
-// ---------------------------------------------------------------- appda
+// ---------------------------------------------------------------- pdalife
 
-object AppDa : SiteParser {
-    override val site = Site.APPDA
+object PdaLife : SiteParser {
+    override val site = Site.PDALIFE
 
+    /** Каталог отдаёт всё разом, без страниц: /android/igry/ ~ 270 карточек. */
     override fun listUrl(category: Category, page: Int): String? {
-        if (category != Category.GAMES) return null
-        return "${site.origin}/games/vzlomannye-igry" + if (page > 1) "?page=$page" else ""
+        if (page > 1) return null
+        val path = if (category == Category.GAMES) "/android/igry/" else "/android/programmy/"
+        return site.origin + path
     }
 
-    override fun searchUrl(query: String): String =
-        "${site.origin}/index.php?do=search&subaction=search&story=" +
-            java.net.URLEncoder.encode(query, "UTF-8")
+    override fun searchUrl(query: String): String? =
+        "${site.origin}/search/${slug(query)}/".takeIf { slug(query).isNotBlank() }
+
+    override fun hasFiles(url: String): Boolean = runCatching {
+        Http.doc(url).select("a.game-versions__downloads-button[href^='/dwn/']").isNotEmpty()
+    }.getOrDefault(true)
 
     override fun parseList(doc: Document): List<AppCard> {
         val base = site.origin
-        val items = doc.select("div.short-item")
-        if (items.isNotEmpty()) {
-            return items.mapNotNull { el ->
-                val a = el.selectFirst("a[href]") ?: return@mapNotNull null
+
+        // каталог: тонкие карточки-иконки
+        val slim = doc.select("li.slim-app__item")
+        if (slim.isNotEmpty()) {
+            return slim.mapNotNull { el ->
+                val a = el.selectFirst("a.slim-app__link[href]") ?: return@mapNotNull null
                 AppCard(
                     site = site,
-                    title = el.txt(".short-title") ?: a.attr("title").clean() ?: return@mapNotNull null,
+                    title = el.txt(".slim-app__title-inner") ?: a.attr("title").clean()
+                    ?: return@mapNotNull null,
                     url = a.attr("href").abs(base),
-                    icon = el.img("img", base),
-                    version = el.txt(".short-version"),
-                    genre = el.txt(".short-cat"),
-                    isMod = el.selectFirst(".short-mod") != null,
+                    icon = el.img("img.slim-app__picture", base),
                 )
             }.distinctBy { it.url }
         }
-        // поиск отдаёт другую вёрстку — вытаскиваем по ссылкам на статьи
-        val articleLink = Regex("""https://appda\.ru/\d+-""")
-        return doc.select("a[href]").filter { articleLink.containsMatchIn(it.attr("href")) }.mapNotNull { a ->
-            val img = a.selectFirst("img")
-            val name = a.attr("title").clean() ?: img?.attr("alt")?.clean() ?: return@mapNotNull null
+
+        // поиск: строки с версией, рейтингом и плашкой мода
+        return doc.select("li.category-app-row, div.category-app-row").mapNotNull { el ->
+            val a = el.selectFirst("p.catalog-item__title a[href]")
+                ?: el.selectFirst("a[href*='-android-a']")
+                ?: return@mapNotNull null
+            val mod = el.txt(".category-app-row__mod")
             AppCard(
                 site = site,
-                title = name,
+                title = a.text().clean() ?: return@mapNotNull null,
                 url = a.attr("href").abs(base),
-                icon = img?.attr("data-src")?.ifBlank { img.attr("src") }?.abs(base),
+                icon = el.img("img", base),
+                version = el.txt(".category-app-row__version-text"),
+                isMod = mod != null && mod.contains("мод", ignoreCase = true),
             )
         }.distinctBy { it.url }
     }
 
     override fun parsePage(url: String): AppPage {
         val doc = Http.doc(url)
-        val variant = doc.selectFirst("a[href*='/download/']")
+        val base = site.origin
 
-        val shots = doc.select("div.screens-carousel a").mapNotNull { a ->
-            a.attr("href").ifBlank { a.selectFirst("img")?.attr("data-src").orEmpty() }
-                .takeIf { it.isNotBlank() && !it.startsWith("data:") }
-                ?.abs(site.origin)
-        }.ifEmpty { doc.imgs("div.screens-carousel img", site.origin) }.distinct()
+        // файлы: /dwn/<hash>.html → страница «Скачать [3.8 Gb]» → хостинг.
+        // Кнопки BooVPN-рекламы отсекаем: они ведут на другой домен.
+        val variants = doc.select("a.game-versions__downloads-button[href^='/dwn/']").mapNotNull { a ->
+            val li = a.parent()
+            val mod = li?.selectFirst(".game-versions__downloads-mod")?.text()?.trim()
+            val size = li?.selectFirst(".game-versions__downloads-size")?.text()?.trim()
+            val label = listOfNotNull(mod ?: "Оригинал", size).joinToString(" · ")
+            Variant(
+                label = label.ifBlank { "Скачать" },
+                url = a.attr("href").abs(base),
+                kind = Variant.Kind.HTML_HOP,
+                referer = url,
+                site = site,
+            )
+        }.distinctBy { it.url }.take(6)
+
+        // «Мод : - Много денег на приватном сервере» из аккордеона с версией
+        val accordion = doc.selectFirst("div.game-download-version")?.text().orEmpty()
+        val modLine = accordion.substringAfter("Мод :", "")
+            .substringBefore("Скачать")
+            .trim().trim('-', '—', ' ')
+            .takeIf { it.isNotBlank() && it.length < 140 }
+        val modLabels = doc.select("p.game-versions__downloads-mod")
+            .map { it.text().trim() }
+            .filter { it.isNotBlank() }
+
+        val size = doc.selectFirst("p.game-versions__downloads-size")?.text()?.trim()
 
         return AppPage(
             card = AppCard(
                 site = site,
                 title = doc.txt("h1") ?: doc.title(),
                 url = url,
-                icon = doc.selectFirst("meta[property='og:image']")?.attr("content")?.abs(site.origin),
-                version = doc.txt(".full-version, .version"),
+                icon = doc.selectFirst("meta[property='og:image']")?.attr("content")?.abs(base),
+                version = doc.selectFirst(".game-hero-meta__version")?.text()?.clean()
+                    ?: doc.txt(".game-short__item_type_version"),
+                size = size,
+                isMod = variants.any { it.label.contains("мод", ignoreCase = true) },
             ),
-            description = doc.txt("div.full-text, div#dle-content") ?: "",
-            variants = listOfNotNull(
-                variant?.let {
-                    Variant(
-                        label = it.text().clean() ?: "Скачать",
-                        url = it.attr("href").abs(site.origin),
-                        kind = Variant.Kind.HTML_HOP,
-                        referer = url,
-                    )
-                }
-            ),
-            screenshots = shots,
-            modFeatures = listOfNotNull(doc.txt("div.full-mod-info")) +
-                doc.listAfterHeading(Regex("особенности", RegexOption.IGNORE_CASE)),
+            description = doc.txt("div.game__description") ?: "",
+            variants = variants,
+            screenshots = doc.imgs("div.game-screenshots-rail img", base),
+            modFeatures = (listOfNotNull(modLine) + modLabels).distinct().take(8),
+            comments = doc.comments(base, site),
+            sources = listOf(site),
         )
     }
 }
@@ -354,6 +443,12 @@ object PassGame : SiteParser {
 
     override fun searchUrl(query: String): String =
         "${site.origin}/?s=" + java.net.URLEncoder.encode(query, "UTF-8")
+
+    override fun hasFiles(url: String): Boolean = runCatching {
+        Http.doc(url).select("a[href]").any {
+            it.attr("href").contains(".apk", ignoreCase = true)
+        }
+    }.getOrDefault(true)
 
     override fun parseList(doc: Document): List<AppCard> {
         val base = site.origin
@@ -387,6 +482,7 @@ object PassGame : SiteParser {
                 url = href,
                 kind = Variant.Kind.DIRECT,
                 referer = url,
+                site = site,
             )
         }.distinctBy { it.url }
 
@@ -404,6 +500,8 @@ object PassGame : SiteParser {
             modFeatures = listOfNotNull(
                 doc.txt("div.block1_descritpion")?.takeIf { it.length < 400 }
             ) + doc.listAfterHeading(Regex("особенности", RegexOption.IGNORE_CASE)),
+            comments = doc.comments(base, site),
+            sources = listOf(site),
         )
     }
 }

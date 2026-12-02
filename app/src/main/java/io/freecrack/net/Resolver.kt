@@ -150,8 +150,20 @@ object Resolver {
         doc.selectFirst("a.download[href]")?.attr("href")?.takeIf { it.startsWith("http") }
             ?.let { return it }
 
+        // pdalife: на странице /dwn/<hash>.html кнопка — это "#/download/имя.apk".
+        // Собираем из неё обычный адрес https://pdalife.to/download/имя.apk.
+        // Только для самого pdalife: у хостинга такая же разметка, но ведёт в никуда.
+        val host = runCatching { doc.location().toHttpUrlOrNull()?.host }.getOrNull().orEmpty()
+        if (host.endsWith("pdalife.to")) {
+            doc.selectFirst("a[href^='#/download/']")?.attr("href")
+                ?.removePrefix("#")
+                ?.takeIf { it.isNotBlank() }
+                ?.let { return it }
+        }
+
         val ranked = doc.select("a[href]").mapNotNull { a ->
             val href = a.attr("href")
+            if (href.startsWith("#")) return@mapNotNull null // якорь, а не файл
             when {
                 APK.matches(href) -> 0 to href
                 href.contains("dl.cgi") -> 1 to href

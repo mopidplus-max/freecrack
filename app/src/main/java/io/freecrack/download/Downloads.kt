@@ -1,10 +1,12 @@
 package io.freecrack.download
 
 import android.content.Context
+import io.freecrack.core.Net
+import io.freecrack.core.Settings
+import io.freecrack.core.Variant
 import io.freecrack.net.NeedsWebView
 import io.freecrack.net.Resolver
 import io.freecrack.net.WebViewResolver
-import io.freecrack.core.Variant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +37,8 @@ data class DownloadTask(
     val speed: Long = 0,
     val error: String? = null,
     val path: String? = null,
+    /** Стоит в очереди, потому что включён режим «только по Wi-Fi». */
+    val wifiWaiting: Boolean = false,
 ) {
     val progress: Float
         get() = if (total > 0) (downloaded.toFloat() / total).coerceIn(0f, 1f) else 0f
@@ -63,7 +67,14 @@ object Downloads {
 
     fun enqueue(title: String, siteId: String, variant: Variant): String {
         val id = UUID.randomUUID().toString().take(8)
-        _tasks.update { it + DownloadTask(id = id, title = title, siteId = siteId, variant = variant) }
+        _tasks.update {
+            it + DownloadTask(
+                id = id,
+                title = title,
+                siteId = variant.site?.id ?: siteId,
+                variant = variant,
+            )
+        }
         launch(id, variant)
         return id
     }
@@ -75,7 +86,7 @@ object Downloads {
     fun resume(id: String) {
         val task = _tasks.value.firstOrNull { it.id == id } ?: return
         if (task.state == TaskState.RUNNING || task.state == TaskState.RESOLVING) return
-        patch(id) { it.copy(state = TaskState.RESOLVING, error = null) }
+        patch(id) { it.copy(state = TaskState.RESOLVING, error = null, wifiWaiting = false) }
         launch(id, task.variant)
     }
 
@@ -90,7 +101,16 @@ object Downloads {
     }
 
     fun clearFinished() {
-        _tasks.update { list -> list.filter { it.state == TaskState.RUNNING || it.state == TaskState.RESOLVING || it.state == TaskState.PAUSED } }
+        _tasks.update { list ->
+            list.filter {
+                it.state == TaskState.RUNNING || it.state == TaskState.RESOLVING || it.state == TaskState.PAUSED
+            }
+        }
+    }
+
+    /** Wi-Fi вернулся — будим тех, кто стоял из-за трафика. */
+    fun resumeWifiWaiting() {
+        _tasks.value.filter { it.wifiWaiting }.forEach { resume(it.id) }
     }
 
     fun fileOf(task: DownloadTask): File? = task.path?.let { File(it) }?.takeIf { it.exists() }
@@ -102,6 +122,18 @@ object Downloads {
         jobs[id] = scope.launch {
             try {
                 semaphore.withPermit {
+                    if (Settings.wifiOnly && !Net.isWifi(app)) {
+                        patch(id) {
+                            it.copy(
+                                state = TaskState.PAUSED,
+                                wifiWaiting = true,
+                                speed = 0,
+                                error = "Ждём Wi-Fi",
+                            )
+                        }
+                        return@withPermit
+                    }
+
                     patch(id) { it.copy(state = TaskState.RESOLVING, error = null) }
 
                     val target = try {
@@ -120,7 +152,11 @@ object Downloads {
 
                     val file = Downloader(app).download(target) { p ->
                         patch(id) {
-                            it.copy(downloaded = p.downloaded, total = maxOf(p.total, it.total), speed = p.speed)
+                            it.copy(
+                                downloaded = p.downloaded,
+                                total = maxOf(p.total, it.total),
+                                speed = p.speed,
+                            )
                         }
                     }
 
@@ -140,7 +176,13 @@ object Downloads {
             } catch (cancel: CancellationException) {
                 // отмена через cancel() — задачу уже убрали из списка
             } catch (t: Throwable) {
-                patch(id) { it.copy(state = TaskState.FAILED, speed = 0, error = t.message ?: t.javaClass.simpleName) }
+                patch(id) {
+                    it.copy(
+                        state = TaskState.FAILED,
+                        speed = 0,
+                        error = t.message ?: t.javaClass.simpleName,
+                    )
+                }
             } finally {
                 jobs.remove(id)
             }
