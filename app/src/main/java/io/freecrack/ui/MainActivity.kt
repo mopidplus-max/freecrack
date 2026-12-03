@@ -231,7 +231,7 @@ private fun Root(
                 when (t) {
                     0 -> HomePane(vm, onOpen = vm::open)
                     1 -> DownloadsPane(tasks) { installRequest.value = it }
-                    else -> SettingsPane()
+                    else -> SettingsPane(onEasyApkCheck = vm::requestEasyApkCheck)
                 }
             }
         }
@@ -280,6 +280,15 @@ private fun Root(
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
         }
+    }
+
+    // easyapk просит подтвердить, что мы не робот: показываем человеку WebView
+    vm.check?.let { req ->
+        CheckDialog(
+            url = req.url,
+            onPassed = vm::onCheckPassed,
+            onCancel = vm::onCheckCancelled,
+        )
     }
 
     installRequest.value?.let { file ->

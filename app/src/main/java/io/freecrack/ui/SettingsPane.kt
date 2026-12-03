@@ -31,7 +31,7 @@ import io.freecrack.core.Settings
 import io.freecrack.core.ThemeMode
 
 @Composable
-fun SettingsPane() {
+fun SettingsPane(onEasyApkCheck: () -> Unit) {
     val ctx = LocalContext.current
 
     val version = remember {
@@ -94,6 +94,23 @@ fun SettingsPane() {
         }
 
         item {
+            Group("Источники") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("easyapk.org", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Закрыт капчей. Подтвердите один раз — доступ держится неделю, " +
+                                "потом проверка понадобится снова.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = onEasyApkCheck) { Text("Проверка") }
+                }
+            }
+        }
+
+        item {
             Group("История поиска") {
                 Text(
                     if (Settings.history.isEmpty()) "Пока пусто"
@@ -117,7 +134,7 @@ fun SettingsPane() {
         item {
             Group("О приложении") {
                 InfoLine("Версия", version)
-                InfoLine("Источники", "5play · androeed · pdalife · passgame")
+                InfoLine("Источники", "5play · androeed · pdalife · passgame · easyapk")
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "Все модификации берутся с открытых сайтов. Приложение ничего не ломает " +

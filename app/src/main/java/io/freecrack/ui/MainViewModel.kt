@@ -17,7 +17,9 @@ import io.freecrack.core.groupCards
 import io.freecrack.download.DownloadService
 import io.freecrack.download.Downloads
 import io.freecrack.net.Androeed
+import io.freecrack.net.EasyApk
 import io.freecrack.net.FivePlay
+import io.freecrack.net.NeedsHumanCheck
 import io.freecrack.net.PassGame
 import io.freecrack.net.PdaLife
 import io.freecrack.net.SiteParser
@@ -30,7 +32,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val parsers: List<SiteParser> = listOf(FivePlay, Androeed, PdaLife, PassGame)
+    private val parsers: List<SiteParser> = listOf(FivePlay, Androeed, PdaLife, PassGame, EasyApk)
 
     // ------------------------------------------------------------ поиск
 
@@ -97,6 +99,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** url'ы, которые прямо сейчас проверяем на «есть ли файлы». */
     private val validating = HashSet<String>()
 
+    // ------------------------------------------------------------ проверка easyapk
+
+    /** Что показать человеку: страницу, которая просит подтвердить, что он не робот. */
+    data class CheckRequest(val url: String, val retry: () -> Unit)
+
+    var check by mutableStateOf<CheckRequest?>(null)
+        private set
+
+    /** Проверка не пройдена: не дёргаем easyapk, пока человек сам не нажмёт. */
+    var easyApkBlocked by mutableStateOf(false)
+        private set
+
+    /** Первый URL, который упёрся в капчу за текущую операцию. */
+    private var challengeUrl: String? = null
+
+    /** Сколько раз за сессию показывали проверку: две неудачи — источник отключаем. */
+    private var checkAttempts = 0
+
     // ------------------------------------------------------------ производные списки
 
     val visible: List<AppGroup>
@@ -128,6 +148,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleSite(site: Site) {
+        // easyapk не отвечает, пока не пройдена проверка: тап по чипу её и запускает
+        if (site == Site.EASYAPK && easyApkBlocked) {
+            requestEasyApkCheck()
+            return
+        }
         muted = if (site in muted) muted - site else muted + site
     }
 
@@ -148,12 +173,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         error = null
         viewModelScope.launch {
             val found = coroutineScope {
-                parsers.map { parser ->
-                    async(Dispatchers.IO) {
-                        withTimeoutOrNull(15_000) {
-                            runCatching { parser.search(q) }.getOrDefault(emptyList())
-                        } ?: emptyList()
-                    }
+                activeParsers().map { parser ->
+                    async(Dispatchers.IO) { cardsOf(parser, 15_000) { search(q) } }
                 }.awaitAll()
             }.flatten()
 
@@ -161,7 +182,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             rebuildSearch()
             searching = false
             if (searchCards.isEmpty()) error = "Ничего не нашлось"
-            validate(searchCards)
+
+            if (challengeUrl != null) {
+                askCheck { search() }
+            } else {
+                validate(searchCards)
+            }
         }
     }
 
@@ -205,12 +231,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
         viewModelScope.launch {
             val chunks = coroutineScope {
-                parsers.map { parser ->
-                    async(Dispatchers.IO) {
-                        withTimeoutOrNull(20_000) {
-                            runCatching { parser.list(cat, next) }.getOrDefault(emptyList())
-                        } ?: emptyList()
-                    }
+                activeParsers().map { parser ->
+                    async(Dispatchers.IO) { cardsOf(parser, 20_000) { list(cat, next) } }
                 }.awaitAll()
             }
 
@@ -218,12 +240,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
             val fresh = interleave(chunks).filter { c -> catalog.none { it.url == c.url } }
             catalog = catalog + fresh
-            catalogPage = next
+            // упёрлись в капчу — страницу не сдвигаем, после проверки перечитаем её же
+            catalogPage = if (challengeUrl != null) next - 1 else next
             catalogLoading = false
             catalogEnd = next > 1 && chunks.all { it.isEmpty() }
             rebuildCatalog()
             error = if (catalog.isEmpty()) "Каталог не ответил" else null
-            validate(fresh)
+
+            if (challengeUrl != null) {
+                askCheck { loadNextPage() }
+            } else {
+                validate(fresh)
+            }
         }
     }
 
@@ -236,17 +264,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val pages = coroutineScope {
                 group.cards.map { card ->
-                    async(Dispatchers.IO) {
-                        withTimeoutOrNull(25_000) {
-                            runCatching { parserFor(card.site).parsePage(card.url) }.getOrNull()
-                        }
-                    }
+                    async(Dispatchers.IO) { pageOf(card.site, card.url) }
                 }.awaitAll()
             }.filterNotNull()
 
             if (pages.isEmpty()) {
-                error = "Страница не открылась"
                 opening = false
+                if (challengeUrl != null) {
+                    askCheck { open(group) }
+                } else {
+                    error = "Страница не открылась"
+                }
                 return@launch
             }
 
@@ -299,7 +327,90 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         error = null
     }
 
+    // ------------------------------------------------------------ проверка easyapk
+
+    /** Человек прошёл проверку: куки уже в Http, повторяем то, что не получилось. */
+    fun onCheckPassed() {
+        val retry = check?.retry
+        check = null
+        challengeUrl = null
+        easyApkBlocked = false
+        retry?.invoke()
+    }
+
+    /** Проверку не прошли — не пристаём с ней на каждой странице каталога. */
+    fun onCheckCancelled() {
+        check = null
+        challengeUrl = null
+        easyApkBlocked = true
+    }
+
+    /** «Пройти проверку» из настроек или по тапу на чип easyapk. */
+    fun requestEasyApkCheck() {
+        checkAttempts = 0
+        easyApkBlocked = false
+        check = CheckRequest("${Site.EASYAPK.origin}/games/") {
+            if (query.isNotBlank()) search() else reloadCatalog()
+        }
+    }
+
+    /** Перечитать каталог с первой страницы. */
+    fun reloadCatalog() {
+        catalog = emptyList()
+        catalogGroups = emptyList()
+        catalogPage = 0
+        catalogLoading = false
+        catalogEnd = false
+        catalogGen++
+        loadNextPage()
+    }
+
     // ------------------------------------------------------------ внутреннее
+
+    private fun activeParsers(): List<SiteParser> =
+        parsers.filterNot { it.site == Site.EASYAPK && easyApkBlocked }
+
+    private fun noteChallenge(url: String) {
+        if (challengeUrl == null) challengeUrl = url
+    }
+
+    private fun askCheck(retry: () -> Unit) {
+        val url = challengeUrl ?: return
+        challengeUrl = null
+        easyApkBlocked = true
+        muted = muted - Site.EASYAPK
+
+        // Проверку уже показывали, а сайт всё равно не пускает: дело не в куке
+        if (checkAttempts >= 2) {
+            error = "easyapk не пускает даже после проверки — источник выключен"
+            return
+        }
+        checkAttempts++
+        check = CheckRequest(url, retry)
+    }
+
+    /** Список/поиск одного сайта: капча не роняет веер, а запоминается. */
+    private suspend fun cardsOf(
+        parser: SiteParser,
+        budgetMs: Long,
+        block: suspend SiteParser.() -> List<AppCard>,
+    ): List<AppCard> = try {
+        withTimeoutOrNull(budgetMs) { parser.block() } ?: emptyList()
+    } catch (c: NeedsHumanCheck) {
+        noteChallenge(c.url)
+        emptyList()
+    } catch (t: Throwable) {
+        emptyList()
+    }
+
+    private suspend fun pageOf(site: Site, url: String): AppPage? = try {
+        withTimeoutOrNull(25_000) { parserFor(site).parsePage(url) }
+    } catch (c: NeedsHumanCheck) {
+        noteChallenge(c.url)
+        null
+    } catch (t: Throwable) {
+        null
+    }
 
     private fun rebuildCatalog() {
         catalogGroups = groupCards(catalog.filterNot { Settings.isHidden(it.url) })
@@ -315,15 +426,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun validate(cards: List<AppCard>) {
         if (!Settings.hideEmpty) return
-        val todo = cards.filter { !Settings.isChecked(it.url) && validating.add(it.url) }.take(8)
+        val todo = cards.filter {
+            !(it.site == Site.EASYAPK && easyApkBlocked) &&
+                !Settings.isChecked(it.url) && validating.add(it.url)
+        }.take(8)
         if (todo.isEmpty()) return
 
         viewModelScope.launch {
             val verdicts = coroutineScope {
                 todo.map { card ->
                     async(Dispatchers.IO) {
-                        card.url to runCatching { parserFor(card.site).hasFiles(card.url) }
-                            .getOrDefault(true)
+                        val ok = try {
+                            parserFor(card.site).hasFiles(card.url)
+                        } catch (c: NeedsHumanCheck) {
+                            true // не прячем: причину не знаем, а капчу в фоне не показываем
+                        } catch (t: Throwable) {
+                            true
+                        }
+                        card.url to ok
                     }
                 }.awaitAll()
             }

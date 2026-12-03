@@ -41,6 +41,7 @@ val Site.tint: Color
         Site.ANDROEED -> Color(0xFF54C96A)
         Site.PDALIFE -> Color(0xFF7C8BFF)
         Site.PASSGAME -> Color(0xFFFFC14D)
+        Site.EASYAPK -> Color(0xFF00B3A4)
     }
 
 /**

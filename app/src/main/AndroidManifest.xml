@@ -36,6 +36,7 @@
                 <data android:scheme="https" android:host="androeed.io" android:pathPrefix="/" />
                 <data android:scheme="https" android:host="pdalife.to" android:pathPrefix="/" />
                 <data android:scheme="https" android:host="passgame.ru" android:pathPrefix="/" />
+                <data android:scheme="https" android:host="easyapk.org" android:pathPrefix="/" />
             </intent-filter>
         </activity>
 

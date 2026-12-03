@@ -104,26 +104,32 @@ internal fun Document.modBadges(): List<String> =
 
 /**
  * Комментарии. Селекторы разные у всех, но структура одна: автор, текст, время.
- * Сейчас реально отдаёт комментарии только pdalife, остальные — через ajax.
+ * DLE (easyapk) рисует комментарии прямо в html, остальные — через ajax.
  */
 internal fun Document.comments(base: String, site: Site): List<Comment> {
-    val items = select("li.comment-item, li.comment, div.comment-item, .wpd-comment")
+    val items = select("li.comment-item, li.comment, div.comment-item, div.comment, .wpd-comment")
     if (items.isEmpty()) return emptyList()
 
     return items.mapNotNull { el ->
         val text = el.selectFirst(
-            "p.comment__text, .comment__text, .comment-content, .wpd-comment-text, .comment-body"
+            "p.comment__text, .comment__text, .comment-text, .comment-content, " +
+                ".wpd-comment-text, .comment-body"
         )?.text()?.trim()?.takeIf { it.length > 1 } ?: return@mapNotNull null
 
-        val author = el.selectFirst("a.comment__user, .comment__user, .comment-author, .wpd-comment-author, .author")
-            ?.text()?.trim()?.takeIf { it.isNotBlank() } ?: "Гость"
+        val author = el.selectFirst(
+            ".comment-author a, a.comment__user, .comment__user, .comment-author, " +
+                ".wpd-comment-author, .author"
+        )?.text()?.trim()?.takeIf { it.isNotBlank() } ?: "Гость"
 
         val time = el.selectFirst("span.comment__time, time, .comment-date, .comment__date")
             ?.text()?.trim()?.takeIf { it.isNotBlank() }
 
-        val avatar = el.selectFirst("img.b-comments__img, .comment__avatar img, img.avatar")
+        val avatar = el.selectFirst(
+            "img.b-comments__img, .comment__avatar img, .comment-avatar img, img.avatar"
+        )
             ?.let { it.attr("data-src").ifBlank { it.attr("src") } }
             ?.takeIf { it.isNotBlank() && !it.startsWith("data:") }
+            ?.let { if (it.startsWith("//")) "https:$it" else it }
             ?.abs(base)
 
         Comment(author = author, text = text, time = time, avatar = avatar, site = site)
@@ -504,4 +510,207 @@ object PassGame : SiteParser {
             sources = listOf(site),
         )
     }
+}
+
+// ---------------------------------------------------------------- easyapk
+
+/**
+ * easyapk.org на DataLife Engine, закрыт «Антибот Клауд».
+ *
+ * Поэтому парсеры не ходят в Http напрямую: каждый запрос идёт через [fetch],
+ * который узнаёт капчу и бросает [NeedsHumanCheck]. Человек один раз проходит
+ * проверку в WebView, кука живёт 7 дней — и дальше всё как у остальных сайтов.
+ *
+ * Разметка DLE-шаблона: карточки — ссылки /games/123-slug.html и /soft/123-slug.html,
+ * файлы — /engine/go.php или прямой .apk. Селекторы нарочно широкие: шаблон
+ * у них менялся, а карточку всегда видно по ссылке и <img alt>.
+ */
+object EasyApk : SiteParser {
+    override val site = Site.EASYAPK
+
+    private val CARD = Regex("""^https://easyapk\.org/(games|soft)/\d+-[^/?#]+\.html$""")
+
+    private val APK = Regex(""".*\.(apk|xapk|apks|apkm)(\?.*)?$""", RegexOption.IGNORE_CASE)
+
+    private val HOP = Regex("""/engine/go\.php|do=download|/download/|/getfile""", RegexOption.IGNORE_CASE)
+
+    private val SIZE = Regex("""(\d+(?:[.,]\d+)?)\s*(mb|мб|gb|гб)""", RegexOption.IGNORE_CASE)
+
+    private val VERSION = Regex("""\bv?\s*(\d+(?:\.\d+){1,3})\b""")
+
+    /** Один запрос к сайту: либо документ, либо сигнал «нужен человек». */
+    private fun fetch(url: String, referer: String = site.origin): Document {
+        val html = Http.getText(url, referer)
+        if (Antibot.isChallenge(html)) throw NeedsHumanCheck(url)
+        return Http.docFrom(html, url)
+    }
+
+    override fun listUrl(category: Category, page: Int): String {
+        val base = if (category == Category.GAMES) "/games/" else "/soft/"
+        // DLE-пагинация: /games/page/2/
+        return site.origin + base + if (page > 1) "page/$page/" else ""
+    }
+
+    override fun searchUrl(query: String): String? = null // поиск у DLE только POST'ом
+
+    override fun search(query: String): List<AppCard> {
+        val html = Http.post(
+            "${site.origin}/index.php?do=search",
+            mapOf(
+                "do" to "search",
+                "subaction" to "search",
+                "story" to query,
+                "search_start" to "0",
+                "full_search" to "0",
+                "result_from" to "1",
+            ),
+            referer = site.origin,
+        )
+        if (Antibot.isChallenge(html)) throw NeedsHumanCheck(site.origin)
+        return parseList(Http.docFrom(html, "${site.origin}/"))
+    }
+
+    override fun list(category: Category, page: Int): List<AppCard> =
+        parseList(fetch(listUrl(category, page)))
+
+    override fun hasFiles(url: String): Boolean {
+        val doc = fetch(url)
+        return doc.select("a[href]").any { a ->
+            val href = a.attr("href")
+            APK.matches(href) || HOP.containsMatchIn(href)
+        }
+    }
+
+    override fun parseList(doc: Document): List<AppCard> {
+        val base = site.origin
+        val out = LinkedHashMap<String, AppCard>()
+
+        for (a in doc.select("a[href]")) {
+            val url = a.attr("href").abs(base)
+            if (!CARD.matches(url)) continue
+            if (url in out) continue
+
+            val block = a.parent()?.let { p ->
+                if (p.tagName() in setOf("li", "article", "div", "figure")) p else null
+            }
+
+            val img = a.selectFirst("img") ?: block?.selectFirst("img")
+            val head = block
+                ?.selectFirst("h2, h3, h4, .title, .name, .story-title, .short-title")
+                ?.text()?.clean()
+
+            val title = head
+                ?: img?.attr("alt")?.clean()
+                ?: a.text().clean()
+                ?: titleFromSlug(url)
+            if (title.isBlank()) continue
+
+            val meta = block?.text().orEmpty().take(160)
+            val size = SIZE.find(meta)?.let { "${it.groupValues[1]} ${it.groupValues[2]}" }
+            val version = VERSION.find(meta)?.groupValues?.get(1)
+
+            out[url] = AppCard(
+                site = site,
+                title = title,
+                url = url,
+                icon = img?.let { im ->
+                    im.attr("data-src").ifBlank { im.attr("src") }
+                        .takeIf { it.isNotBlank() && !it.startsWith("data:") }
+                        ?.abs(base)
+                },
+                version = version,
+                size = size,
+            )
+        }
+        return out.values.toList()
+    }
+
+    override fun parsePage(url: String): AppPage {
+        val doc = fetch(url, referer = site.origin)
+        val base = site.origin
+        val text = doc.text()
+
+        val variants = doc.select("a[href]").mapNotNull { a ->
+            val href = a.attr("href").abs(base)
+            val isFile = APK.matches(href)
+            val isHop = !isFile && HOP.containsMatchIn(href)
+            if (!isFile && !isHop) return@mapNotNull null
+
+            val label = a.text().clean()
+                ?.takeIf { it.length in 2..70 }
+                ?: if (isFile) href.substringAfterLast('/').substringBefore('?') else "Скачать"
+
+            Variant(
+                label = label,
+                url = href,
+                kind = if (isFile) Variant.Kind.DIRECT else Variant.Kind.HTML_HOP,
+                referer = url,
+                site = site,
+            )
+        }.distinctBy { it.url }.take(8)
+
+        val shots = doc.select("a[href], img[src]").mapNotNull { el ->
+            val src = if (el.tagName() == "img") {
+                el.attr("data-src").ifBlank { el.attr("src") }
+            } else {
+                el.attr("href").takeIf { h -> Regex("""\.(png|jpe?g|webp)$""", RegexOption.IGNORE_CASE).containsMatchIn(h) }
+                    ?: return@mapNotNull null
+            }
+            if (src.isBlank() || src.startsWith("data:")) return@mapNotNull null
+            if (Regex("""smile|emoji|logo|avatar|icon|sprite""", RegexOption.IGNORE_CASE).containsMatchIn(src)) {
+                return@mapNotNull null
+            }
+            val abs = src.abs(base)
+            if (abs.contains("/photo/") || abs.contains("/templates/")) return@mapNotNull null
+            abs
+        }.distinct().take(12)
+
+        val title = doc.txt("h1") ?: doc.selectFirst("meta[property='og:title']")
+            ?.attr("content")?.clean() ?: doc.title()
+
+        // размер ищем сначала в блоке характеристик: в общем тексте первым
+        // попадается «требуется 2 ГБ ОЗУ»
+        val infoText = doc.selectFirst(
+            ".story-info, .app-info, .short-info, .params, .characteristics"
+        )?.text().orEmpty()
+        val sizeMatch = SIZE.find(infoText) ?: SIZE.find(text)
+
+        val icon = doc.selectFirst("meta[property='og:image']")?.attr("content")?.abs(base)
+            ?: doc.selectFirst("div.app-icon img, .story-img img, article img")?.let { im ->
+                im.attr("data-src").ifBlank { im.attr("src") }.abs(base)
+            }
+
+        return AppPage(
+            card = AppCard(
+                site = site,
+                title = title,
+                url = url,
+                icon = icon,
+                version = doc.txt(".version, .app-version, .story-version")
+                    ?: VERSION.find(
+                        doc.selectFirst(".story-info, .app-info, .short-info")?.text().orEmpty()
+                    )?.groupValues?.get(1),
+                size = sizeMatch?.let { "${it.groupValues[1]} ${it.groupValues[2]}" },
+                genre = doc.txt(".genre, .category"),
+                isMod = text.contains("мод", ignoreCase = true) || text.contains("MOD"),
+            ),
+            description = doc.txt("div.full-story, article .story, .story-text, .full-text")
+                ?: doc.selectFirst("meta[name=description]")?.attr("content")?.clean()
+                ?: "",
+            variants = variants,
+            screenshots = shots,
+            modFeatures = doc.listAfterHeading(
+                Regex("""что нового|особенности мода|возможности мода|мод\b""", RegexOption.IGNORE_CASE)
+            ),
+            comments = doc.comments(base, site),
+            sources = listOf(site),
+        )
+    }
+
+    /** /games/123-dead-cells.html → «Dead cells», если заголовок взять неоткуда. */
+    private fun titleFromSlug(url: String): String = url.substringAfterLast('/')
+        .removeSuffix(".html")
+        .replace(Regex("""^\d+-"""), "")
+        .replace('-', ' ')
+        .replaceFirstChar { it.uppercase() }
 }
