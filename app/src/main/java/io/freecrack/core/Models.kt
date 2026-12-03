@@ -1,6 +1,6 @@
 package io.freecrack.core
 
-/** Пять источников. Порядок = порядок выдачи в поиске. */
+/** Шесть источников. Порядок = порядок выдачи в поиске. */
 enum class Site(
     val id: String,
     val title: String,
@@ -13,7 +13,8 @@ enum class Site(
     ANDROEED("androeed", "Androeed", "androeed.io", "https://androeed.io", "https://androeed.io/favicon.ico"),
     PDALIFE("pdalife", "PdaLife", "pdalife.to", "https://pdalife.to", "https://pdalife.to/apple-touch-icon.png"),
     PASSGAME("passgame", "PassGame", "passgame.ru", "https://passgame.ru", "https://passgame.ru/favicon.ico"),
-    EASYAPK("easyapk", "EasyApk", "easyapk.org", "https://easyapk.org", "https://easyapk.org/favicon.ico");
+    EASYAPK("easyapk", "EasyApk", "easyapk.org", "https://easyapk.org", "https://easyapk.org/favicon.ico"),
+    TRASHBOX("trashbox", "Trashbox", "trashbox.ru", "https://trashbox.ru", "https://trashbox.ru/favicon.ico");
 
     companion object {
         fun byHost(host: String): Site? = entries.firstOrNull {

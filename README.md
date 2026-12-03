@@ -1,7 +1,7 @@
 # FreeCrack
 
-Клиент под Android: каталог и поиск по пяти сайтам модов, разматывание ссылки
-до файла и загрузка с докачкой. Версия 0.5.
+Клиент под Android: каталог и поиск по шести сайтам модов, разматывание ссылки
+до файла и загрузка с докачкой. Версия 0.6.
 
 ## Источники
 
@@ -12,10 +12,11 @@
 | pdalife.to | ~270 разом | **да** | `/dwn/<hash>.html` → `#/download/имя.apk` → `mobdisc.com` → Turnstile → WebView |
 | passgame.ru | 20 + страницы | **да** | прямые `.apk` на `firsts3.ru` со страницы |
 | easyapk.org | всё разом | **да** | DLE: `/engine/go.php` → хостинг, после капчи |
+| trashbox.ru | ~400 разом | **да** | JSON `myfiles_json` → `/files20/<id>_<key>/<name>` → `fs*.tbx.su` |
 
-Каталог: игры у всех пяти, программы — у 5play (`/programms`), androeed (`/apps`),
-pdalife (`/android/programmy/`) и easyapk (`/soft/`). У passgame софта нет,
-парсер возвращает пустой список.
+Каталог: игры у всех шести, программы — у 5play (`/programms`), androeed (`/apps`),
+pdalife (`/android/programmy/`), easyapk (`/soft/`) и trashbox (`/apps/android/`).
+У passgame софта нет, парсер возвращает пустой список.
 
 5mod убран: финальный хост `modsfire.com` под cloudflare и отдаёт файл только скриптом.
 appda.ru убран в 0.4 — вместо него pdalife.to.
@@ -36,10 +37,25 @@ appda.ru убран в 0.4 — вместо него pdalife.to.
    уезжают в OkHttp через `Http.importCookies`, и дальше парсится обычный html.
    Если с IP что-то не так (VPN, датацентр), вместо капчи приходит отказ — в диалоге
    так и написано: «выключите VPN».
-5. **Ссылка `#/download/имя.apk` — это не якорь.** У pdalife кнопка на странице `/dwn/`
+5. **trashbox прячет файлы в JSON.** В html нет ссылок на apk: страница кладёт
+   `myfiles_json` с `file_id` и `key`, а прямая ссылка собирается как
+   `/files20/<file_id>_<key>/<name>` и редиректит на `fs*.tbx.su`. Поэтому парсер
+   читает html строкой и достаёт JSON, а не ищет `a[href$=.apk]`.
+6. **Ссылка `#/download/имя.apk` — это не якорь.** У pdalife кнопка на странице `/dwn/`
    ссылается на хеш, за которым стоит редирект на хостинг. Резолвер собирает из неё
    обычный `/download/имя.apk`, но только на самом pdalife — у хостинга такая же
    разметка и ведёт в никуда.
+
+## Что нового в 0.6
+
+- **Шестой источник — trashbox.ru**, вместе с комментариями со страницы.
+- **Максимальная частота экрана.** Приложение больше не прибито к 60 Гц: при запуске
+  окно переключается в самый быстрый режим панели при текущем разрешении
+  (`preferredDisplayModeId` + `preferredRefreshRate`, на Android 11+ ещё и
+  `setFrameRate`).
+- Каталог trashbox отдаётся одним куском (сотни игр и программ по жанрам),
+  поэтому страниц у него нет. Поиск идёт по названиям этого каталога: `/ajax.php`
+  без браузерной сессии отдаёт пусто.
 
 ## Что нового в 0.5
 
@@ -78,7 +94,8 @@ appda.ru убран в 0.4 — вместо него pdalife.to.
 - «Популярное» — горизонтальная лента, «Все приложения» — бесконечный список
 - фильтры: игры/программы, жанр, «только MOD», источники (иконками)
 - вставка ссылки открывает страницу сразу, без поиска
-- перехват ссылок из браузера (`5play.info`, `androeed.io`, `pdalife.to`, `passgame.ru`)
+- перехват ссылок из браузера (`5play.info`, `androeed.io`, `pdalife.to`, `passgame.ru`,
+  `easyapk.org`, `trashbox.ru`)
 
 **Страница приложения**
 - полноэкранная, как в Google Play: иконка, название, источники, версия, размер
@@ -111,7 +128,7 @@ app/src/main/java/io/freecrack/
 │   ├── Settings.kt         тема, Wi-Fi, история, скрытые страницы (SharedPreferences)
 │   └── Net.kt              проверка Wi-Fi/сети
 ├── net/
-│   ├── SiteParsers.kt      интерфейс SiteParser + четыре реализации
+│   ├── SiteParsers.kt      интерфейс SiteParser + шесть реализаций
 │   ├── Access.kt           NeedsHumanCheck + признаки антибот-заглушки
 │   ├── Resolver.kt         хопы: XFS-форма, JSON href, meta refresh, .apk
 │   ├── WebViewResolver.kt  fallback: cloudflare, Turnstile, кнопки из скрипта
@@ -124,7 +141,7 @@ app/src/main/java/io/freecrack/
 │   ├── ApkInspector.kt     разбор архива и разрешений до установки
 │   └── ApkInstaller.kt     PackageInstaller-сессия
 └── ui/
-    ├── MainActivity.kt     каркас, вкладки, диалог установки
+    ├── MainActivity.kt     каркас, вкладки, максимальная герцовка, диалог установки
     ├── MainViewModel.kt    веер, склейка, фильтры, проверка пустышек
     ├── HomePane.kt         поиск, популярное, каталог
     ├── AppScreen.kt        страница приложения
@@ -152,7 +169,7 @@ git init && git add . && git commit -m "freecrack"
 git remote add origin git@github.com:<ты>/freecrack.git
 git push -u origin main
 
-git tag v0.4 && git push origin v0.4   # соберёт и повесит apk на релиз
+git tag v0.6 && git push origin v0.6   # соберёт и повесит apk на релиз
 ```
 
 Забрать apk из обычного прогона: вкладка **Actions** → нужный run → **Artifacts** → `FreeCrack-debug`.

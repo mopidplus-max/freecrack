@@ -134,7 +134,7 @@ fun SettingsPane(onEasyApkCheck: () -> Unit) {
         item {
             Group("О приложении") {
                 InfoLine("Версия", version)
-                InfoLine("Источники", "5play · androeed · pdalife · passgame · easyapk")
+                InfoLine("Источники", "5play · androeed · pdalife · passgame · easyapk · trashbox")
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "Все модификации берутся с открытых сайтов. Приложение ничего не ломает " +

@@ -42,6 +42,7 @@ val Site.tint: Color
         Site.PDALIFE -> Color(0xFF7C8BFF)
         Site.PASSGAME -> Color(0xFFFFC14D)
         Site.EASYAPK -> Color(0xFF00B3A4)
+        Site.TRASHBOX -> Color(0xFFE8453C)
     }
 
 /**

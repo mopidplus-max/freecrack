@@ -10,6 +10,7 @@ import io.freecrack.core.Variant
 import io.freecrack.core.abs
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import org.json.JSONObject
 
 /**
  * Один парсер на сайт. Всё, что зависит от разметки, живёт здесь,
@@ -107,25 +108,29 @@ internal fun Document.modBadges(): List<String> =
  * DLE (easyapk) рисует комментарии прямо в html, остальные — через ajax.
  */
 internal fun Document.comments(base: String, site: Site): List<Comment> {
-    val items = select("li.comment-item, li.comment, div.comment-item, div.comment, .wpd-comment")
+    val items = select(
+        "li.comment-item, li.comment, div.comment-item, div.comment, .wpd-comment, .div_comment"
+    )
     if (items.isEmpty()) return emptyList()
 
     return items.mapNotNull { el ->
         val text = el.selectFirst(
             "p.comment__text, .comment__text, .comment-text, .comment-content, " +
-                ".wpd-comment-text, .comment-body"
+                ".wpd-comment-text, .comment-body, .div_text[itemprop=text]"
         )?.text()?.trim()?.takeIf { it.length > 1 } ?: return@mapNotNull null
 
         val author = el.selectFirst(
             ".comment-author a, a.comment__user, .comment__user, .comment-author, " +
-                ".wpd-comment-author, .author"
+                ".wpd-comment-author, .author, .span_comment_author"
         )?.text()?.trim()?.takeIf { it.isNotBlank() } ?: "Гость"
 
-        val time = el.selectFirst("span.comment__time, time, .comment-date, .comment__date")
-            ?.text()?.trim()?.takeIf { it.isNotBlank() }
+        val time = el.selectFirst(
+            "span.comment__time, time, .comment-date, .comment__date, .div_comment_date"
+        )?.text()?.trim()?.takeIf { it.isNotBlank() }
 
         val avatar = el.selectFirst(
-            "img.b-comments__img, .comment__avatar img, .comment-avatar img, img.avatar"
+            "img.b-comments__img, .comment__avatar img, .comment-avatar img, img.avatar, " +
+                "img.div_comment_avatar"
         )
             ?.let { it.attr("data-src").ifBlank { it.attr("src") } }
             ?.takeIf { it.isNotBlank() && !it.startsWith("data:") }
@@ -713,4 +718,172 @@ object EasyApk : SiteParser {
         .replace(Regex("""^\d+-"""), "")
         .replace('-', ' ')
         .replaceFirstChar { it.uppercase() }
+}
+
+// ---------------------------------------------------------------- trashbox
+
+/**
+ * trashbox.ru — старый каталог на собственном движке.
+ *
+ * Каталог отдаётся одним куском: /games/android/ и /apps/android/ содержат
+ * сотни карточек, разбитых по жанрам, страниц нет. Карточка — ссылка
+ * `/link/<slug>` или `/topics/<id>/<slug>`, иконка — apk_icons.
+ *
+ * Файлы лежат не в html: страница кладёт в `myfiles_json` JSON с file_id и key,
+ * а прямая ссылка собирается как `/files20/<file_id>_<key>/<name>` и редиректит
+ * на fs*.tbx.su. Поэтому parsePage читает html строкой, а не только DOM.
+ *
+ * Поиск на сайте работает через /ajax.php, который без браузерной сессии отдаёт
+ * пусто, поэтому ищем по названиям уже полученного каталога.
+ */
+object Trashbox : SiteParser {
+    override val site = Site.TRASHBOX
+
+    private val TITLE_VERSION = Regex("""^(.*?)\s+v?(\d+(?:\.\d+){1,4})\s*$""")
+
+    override fun listUrl(category: Category, page: Int): String? {
+        if (page > 1) return null // каталог отдаётся одним куском
+        val path = if (category == Category.GAMES) "/games/android/" else "/apps/android/"
+        return site.origin + path
+    }
+
+    override fun searchUrl(query: String): String? = null
+
+    /** /ajax.php без браузерной куки пуст, поэтому фильтруем каталог сами. */
+    override fun search(query: String): List<AppCard> {
+        val q = query.trim().lowercase()
+        if (q.length < 2) return emptyList()
+        return listOf(Category.GAMES, Category.APPS)
+            .flatMap { cat -> runCatching { list(cat, 1) }.getOrDefault(emptyList()) }
+            .filter { it.title.lowercase().contains(q) }
+            .distinctBy { it.url }
+            .take(30)
+    }
+
+    override fun parseList(doc: Document): List<AppCard> {
+        val base = site.origin
+        return doc.select("div.div_daily_software > a.div_topic_day[href]").mapNotNull { a ->
+            val title = a.txt("span")?.clean() ?: a.attr("title").clean()
+                ?: return@mapNotNull null
+            AppCard(
+                site = site,
+                title = title,
+                url = a.attr("href").abs(base),
+                icon = a.img("img", base),
+            )
+        }.distinctBy { it.url }
+    }
+
+    override fun hasFiles(url: String): Boolean = runCatching {
+        Http.getText(url).contains("myfiles_json")
+    }.getOrDefault(true)
+
+    override fun parsePage(url: String): AppPage {
+        val html = Http.getText(url, referer = site.origin)
+        val doc = Http.docFrom(html, url)
+        val base = site.origin
+
+        val rawTitle = doc.txt("h1.h_topic_caption") ?: doc.txt("h1") ?: doc.title()
+        val title = TITLE_VERSION.find(rawTitle)?.groupValues?.get(1)?.trim()
+            ?.takeIf { it.isNotBlank() } ?: rawTitle
+        val version = TITLE_VERSION.find(rawTitle)?.groupValues?.get(2)
+
+        val files = filesJson(html)
+        val variants = files.mapNotNull { f ->
+            val id = f.str("file_id")
+            val key = f.str("key")
+            val name = f.str("name")
+            if (id.isBlank() || key.isBlank() || name.isBlank()) return@mapNotNull null
+
+            val size = f.str("size").replace('\u00A0', ' ').clean()
+            val label = listOfNotNull(f.str("title").clean() ?: name, size)
+                .joinToString(" · ")
+
+            Variant(
+                label = label.ifBlank { "Скачать" },
+                url = "$base/files20/${id}_${key}/$name",
+                kind = Variant.Kind.DIRECT,
+                referer = url,
+                site = site,
+            )
+        }.distinctBy { it.url }.take(12)
+
+        val tags = doc.select("div.div_topic_caption_tags a").map { it.text().trim() }
+        val genre = tags.lastOrNull {
+            it !in setOf("Игры", "Приложения", "Android", "Программы")
+        } ?: tags.getOrNull(2)
+
+        val text = doc.text()
+
+        return AppPage(
+            card = AppCard(
+                site = site,
+                title = title,
+                url = url,
+                icon = doc.selectFirst("img.div_topic_content_icon")?.let { im ->
+                    im.attr("data-src").ifBlank { im.attr("src") }
+                }?.takeIf { it.isNotBlank() }?.abs(base),
+                version = version,
+                size = files.firstOrNull()?.str("size")
+                    ?.replace('\u00A0', ' ')?.clean(),
+                genre = genre,
+                isMod = text.contains("мод", ignoreCase = true) ||
+                    tags.any { it.contains("мод", ignoreCase = true) },
+            ),
+            description = doc.txt("div.div_text_content") ?: "",
+            variants = variants,
+            screenshots = doc.imgs("div.div_full_screens img", base),
+            modFeatures = doc.listAfterHeading(
+                Regex("""особенности мода|что нового|возможности мода""", RegexOption.IGNORE_CASE)
+            ),
+            comments = doc.comments(base, site),
+            sources = listOf(site),
+        )
+    }
+
+    /** Вытащить myfiles_json из inline-скрипта: балансируем скобки, а не regex. */
+    private fun filesJson(html: String): List<JSONObject> {
+        // именно присваивание: `var myfiles_json;` в начале скрипта — пустая декларация
+        val at = listOf("myfiles_json =", "myfiles_json=")
+            .map { html.indexOf(it) }
+            .firstOrNull { it >= 0 } ?: return emptyList()
+        val start = html.indexOf('{', at)
+        if (start < 0) return emptyList()
+
+        var depth = 0
+        var quoted = false
+        var escaped = false
+        var end = -1
+
+        for (i in start until html.length) {
+            val c = html[i]
+            if (quoted) {
+                when {
+                    escaped -> escaped = false
+                    c == '\\' -> escaped = true
+                    c == '"' -> quoted = false
+                }
+            } else {
+                when (c) {
+                    '"' -> quoted = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) {
+                            end = i
+                            break
+                        }
+                    }
+                }
+            }
+        }
+
+        if (end < 0) return emptyList()
+        val obj = runCatching { JSONObject(html.substring(start, end + 1)) }.getOrNull()
+            ?: return emptyList()
+        return obj.keys().asSequence().mapNotNull { obj.optJSONObject(it) }.toList()
+    }
+
+    private fun JSONObject.str(name: String): String =
+        if (isNull(name)) "" else optString(name).trim()
 }

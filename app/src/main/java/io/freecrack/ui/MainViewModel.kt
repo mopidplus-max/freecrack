@@ -23,6 +23,7 @@ import io.freecrack.net.NeedsHumanCheck
 import io.freecrack.net.PassGame
 import io.freecrack.net.PdaLife
 import io.freecrack.net.SiteParser
+import io.freecrack.net.Trashbox
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -32,7 +33,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val parsers: List<SiteParser> = listOf(FivePlay, Androeed, PdaLife, PassGame, EasyApk)
+    private val parsers: List<SiteParser> =
+        listOf(FivePlay, Androeed, PdaLife, PassGame, EasyApk, Trashbox)
 
     // ------------------------------------------------------------ поиск
 

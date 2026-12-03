@@ -2,8 +2,10 @@ package io.freecrack.ui
 
 import android.Manifest
 import android.content.Intent
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -92,6 +94,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        unlockRefreshRate()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -121,6 +124,46 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(Notifier.EXTRA_INSTALL)
         installRequest.value = File(path)
         return true
+    }
+
+    /**
+     * Максимальная частота экрана.
+     *
+     * Android часто держит приложение на 60 Гц, даже если панель умеет 120/144.
+     * Просим систему переключить окно в самый быстрый режим при текущем
+     * разрешении: preferredDisplayModeId + preferredRefreshRate, а на Android 11+
+     * ещё и setFrameRate, чтобы энергосбережение не вернуло 60 обратно.
+     */
+    private fun unlockRefreshRate() {
+        val dm = getSystemService(DisplayManager::class.java) ?: return
+        val display = dm.getDisplay(Display.DEFAULT_DISPLAY) ?: return
+        val current = display.mode ?: return
+        val modes = display.supportedModes ?: return
+
+        val sameSize = modes.filter {
+            it.physicalWidth == current.physicalWidth &&
+                it.physicalHeight == current.physicalHeight
+        }
+        val best = sameSize.ifEmpty { modes.toList() }
+            .maxByOrNull { it.refreshRate } ?: return
+        if (best.refreshRate <= current.refreshRate) return
+
+        window.attributes = window.attributes.apply {
+            preferredDisplayModeId = best.modeId
+            preferredRefreshRate = best.refreshRate
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Window.setFrameRate появился в Android 11; зовём рефлексией,
+            // чтобы не зависеть от версии android.jar при локальной сборке.
+            runCatching {
+                window.javaClass.getMethod(
+                    "setFrameRate",
+                    Float::class.javaPrimitiveType!!,
+                    Int::class.javaPrimitiveType!!,
+                ).invoke(window, best.refreshRate, 0)
+            }
+        }
     }
 
     private fun cardOf(intent: Intent?): AppCard? {
