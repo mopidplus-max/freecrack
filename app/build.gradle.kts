@@ -16,9 +16,23 @@ android {
         versionName = "0.7"
     }
 
+    signingConfigs {
+        // общий ключ, чтобы новые сборки ставились поверх старых и не теряли загрузки
+        create("shared") {
+            storeFile = rootProject.file("keystore/freecrack.jks")
+            storePassword = "freecrack"
+            keyAlias = "freecrack"
+            keyPassword = "freecrack"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("shared")
+        }
         release {
             isMinifyEnabled = true
+            signingConfig = signingConfigs.getByName("shared")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
