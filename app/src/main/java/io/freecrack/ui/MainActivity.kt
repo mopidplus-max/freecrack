@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -80,6 +81,8 @@ import io.freecrack.download.bytes
 import io.freecrack.install.ApkInfo
 import io.freecrack.install.ApkInspector
 import io.freecrack.install.ApkInstaller
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -351,7 +354,14 @@ private fun Root(
 @Composable
 private fun InstallDialog(file: File, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     val ctx = LocalContext.current
-    val info: ApkInfo? = remember(file) { ApkInspector.inspect(ctx, file) }
+    var info by remember(file) { mutableStateOf<ApkInfo?>(null) }
+    var reading by remember(file) { mutableStateOf(true) }
+
+    // разбор большого apk — не на главном потоке, иначе диалог «зависает»
+    LaunchedEffect(file) {
+        info = withContext(Dispatchers.IO) { ApkInspector.inspect(ctx, file) }
+        reading = false
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -365,28 +375,42 @@ private fun InstallDialog(file: File, onDismiss: () -> Unit, onConfirm: () -> Un
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (info == null) {
+                if (reading) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "Читаю apk…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else if (info == null) {
                     Text(
                         "Архив не читается — возможно, файл битый.",
                         color = MaterialTheme.colorScheme.error,
                     )
                 } else {
-                    InfoRow("Пакет", info.packageName)
-                    InfoRow("Версия", "${info.versionName} (${info.versionCode})")
-                    InfoRow("Минимальный Android", "API ${info.minSdk}")
-                    InfoRow("Размер", info.size.bytes())
-                    if (info.split) InfoRow("Формат", "split — ставится сессией")
+                    val apk = info!!
+                    InfoRow("Пакет", apk.packageName)
+                    InfoRow("Версия", "${apk.versionName} (${apk.versionCode})")
+                    InfoRow("Минимальный Android", "API ${apk.minSdk}")
+                    InfoRow("Размер", apk.size.bytes())
+                    if (apk.split) InfoRow("Формат", "split — ставится сессией")
 
-                    if (info.dangerous.isNotEmpty()) {
+                    if (apk.dangerous.isNotEmpty()) {
                         Spacer(Modifier.height(10.dp))
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Опасные разрешения (${info.dangerous.size})",
+                            "Опасные разрешения (${apk.dangerous.size})",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.error,
                         )
-                        info.dangerous.take(10).forEach { p ->
+                        apk.dangerous.take(10).forEach { p ->
                             Text(
                                 "• $p",
                                 style = MaterialTheme.typography.labelSmall,
@@ -397,10 +421,10 @@ private fun InstallDialog(file: File, onDismiss: () -> Unit, onConfirm: () -> Un
                         }
                     }
 
-                    if (info.permissions.isNotEmpty()) {
+                    if (apk.permissions.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Всего разрешений: ${info.permissions.size}",
+                            "Всего разрешений: ${apk.permissions.size}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -408,7 +432,9 @@ private fun InstallDialog(file: File, onDismiss: () -> Unit, onConfirm: () -> Un
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Установить") } },
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = !reading) { Text("Установить") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
 }
