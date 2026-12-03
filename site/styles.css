@@ -283,6 +283,16 @@ h1 em {
   font-size: 12px;
 }
 
+.fine a {
+  color: #ff9a88;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.fine a:hover {
+  color: var(--coral);
+}
+
 /* ---------------------------------------------------------------- телефон */
 
 .hero-art {

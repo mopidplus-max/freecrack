@@ -14,6 +14,14 @@ https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fmopidplus
 после входа в аккаунт. Ничего настраивать не нужно: Framework Preset — Other,
 Build Command — пусто.
 
+Если Vercel пишет, что репозиторий уже существует, — импорт напрямую:
+
+```
+https://vercel.com/new/import?s=https%3A%2F%2Fgithub.com%2Fmopidplus-max%2Ffreecrack
+```
+
+и Root Directory `site`.
+
 Если проект уже создан вручную:
 
 1. Vercel → Add New → Project → Import Git Repository.

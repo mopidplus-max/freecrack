@@ -176,6 +176,18 @@ git tag v0.6 && git push origin v0.6   # соберёт и повесит apk н
 
 Wrapper в репозиторий не кладётся: CI ставит gradle 8.9 сам через `gradle/actions/setup-gradle`.
 
+## Сайт
+
+Лендинг — в папке `site/`: статический html, без сборки и зависимостей.
+Подключение к Vercel одной ссылкой:
+
+```
+https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fmopidplus-max%2Ffreecrack&root-directory=site&project-name=freecrack
+```
+
+Vercel сам подставит репозиторий и Root Directory `site`. Если проект уже создан:
+импортировать репозиторий и указать `site` вручную (Framework Preset — Other).
+
 ## Что дальше
 
 - split-установка xapk/apks (`session.openWrite` на каждый apk внутри архива)
