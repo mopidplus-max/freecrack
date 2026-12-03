@@ -62,7 +62,12 @@ jobs:
           name: FreeCrack-debug
           path: out
 
+      # сайт качает по стабильному имени, а не по имени с sha
+      - name: Постоянное имя файла
+        run: cp out/FreeCrack-*.apk out/FreeCrack-latest.apk
+
       - uses: softprops/action-gh-release@v2
         with:
           files: out/*.apk
+          overwrite_files: true
           generate_release_notes: true

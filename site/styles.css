@@ -570,7 +570,6 @@ h1 em {
 }
 
 .section-head h2,
-.deploy h2,
 .download h2 {
   margin-bottom: 14px;
   font-family: var(--serif);
@@ -581,7 +580,6 @@ h1 em {
 }
 
 .section-head p,
-.deploy-copy > p,
 .download-main > p {
   margin-bottom: 0;
   color: var(--muted);
@@ -713,13 +711,56 @@ h1 em {
   font-size: 12px;
 }
 
-/* ---------------------------------------------------------------- vercel */
+/* ---------------------------------------------------------------- скачать */
 
-.deploy {
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-  gap: clamp(26px, 4vw, 48px);
-  padding: clamp(26px, 4.5vw, 46px);
+.btn-download {
+  justify-content: flex-start;
+  gap: 13px;
+  min-height: 62px;
+  padding: 12px 24px 12px 18px;
+  text-align: left;
+  box-shadow: 0 16px 34px -18px rgba(255, 95, 69, 0.9);
+}
+
+.btn-download:hover {
+  box-shadow: 0 20px 42px -18px rgba(255, 95, 69, 1);
+}
+
+.btn-download span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.btn-download b {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.btn-download small {
+  color: rgba(26, 12, 8, 0.66);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.dl-icon {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.download {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 30px;
+  padding: clamp(26px, 4.5vw, 42px);
   border: 1px solid rgba(255, 95, 69, 0.27);
   border-radius: 26px;
   background:
@@ -727,85 +768,8 @@ h1 em {
     var(--panel);
 }
 
-.deploy-copy > p {
-  margin-bottom: 22px;
-}
-
-.deploy-copy .fine {
-  margin-top: 18px;
-  margin-bottom: 0;
-}
-
-.deploy-copy .fine code {
-  color: #d8c3b6;
-}
-
-.deploy-link {
-  align-self: center;
-  padding: 18px;
-  border: 1px solid var(--line);
-  border-radius: 15px;
-  background: #080706;
-}
-
-.code-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
-  color: #796d62;
-  font-size: 10.5px;
-}
-
-.copy {
-  padding: 4px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-family: var(--sans);
-  font-size: 10.5px;
-  cursor: pointer;
-  transition: color 0.18s ease, border-color 0.18s ease;
-}
-
-.copy:hover {
-  color: var(--ink);
-  border-color: #4b3d34;
-}
-
-.deploy-link > code {
-  display: block;
-  overflow-wrap: anywhere;
-  color: #ffc9bd;
-  font-size: 11.5px;
-  line-height: 1.6;
-}
-
-.deploy-link .fine {
-  margin-top: 12px;
-  margin-bottom: 0;
-  line-height: 1.5;
-}
-
-/* ---------------------------------------------------------------- скачать */
-
-.download {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 30px;
-  padding: 30px 34px;
-  border: 1px solid var(--line);
-  border-radius: 22px;
-  background:
-    linear-gradient(110deg, rgba(255, 95, 69, 0.07), transparent 42%),
-    var(--panel);
-}
-
 .download-main h2 {
-  margin-bottom: 8px;
+  margin-bottom: 10px;
   font-size: clamp(30px, 3.8vw, 42px);
 }
 
@@ -815,6 +779,7 @@ h1 em {
 }
 
 .download-main p {
+  max-width: 46ch;
   font-size: 13.5px;
 }
 
@@ -822,14 +787,21 @@ h1 em {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 9px;
+  gap: 12px;
   flex-shrink: 0;
 }
 
-.download-side span {
+.download-alt {
   color: #82766b;
-  font-size: 11px;
-  white-space: nowrap;
+  font-size: 11.5px;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: color 0.18s ease, border-color 0.18s ease;
+}
+
+.download-alt:hover {
+  color: var(--ink);
+  border-bottom-color: var(--line);
 }
 
 /* ---------------------------------------------------------------- подвал */
@@ -896,10 +868,6 @@ h1 em {
 
   .hz-badge {
     right: 0;
-  }
-
-  .deploy {
-    grid-template-columns: 1fr;
   }
 
   .download {
@@ -1011,11 +979,6 @@ h1 em {
 
   .stats b {
     font-size: 27px;
-  }
-
-  .deploy {
-    padding: 22px;
-    border-radius: 20px;
   }
 
   .download {
