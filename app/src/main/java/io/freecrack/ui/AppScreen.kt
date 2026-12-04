@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,6 +88,7 @@ fun AppScreen(
     onInstall: (File) -> Unit,
 ) {
     val card = page.card
+    val wide = screenWidth() != ScreenWidth.COMPACT
     var expanded by remember(card.url) { mutableStateOf(false) }
     var viewer by remember(card.url) { mutableStateOf<Int?>(null) }
     var appeared by remember(card.url) { mutableStateOf(false) }
@@ -106,10 +109,11 @@ fun AppScreen(
             )
         },
     ) { pad ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(bottom = 40.dp),
-        ) {
+        CenteredContent(maxWidth = 980.dp) {
+            LazyColumn(
+                Modifier.fillMaxSize().padding(pad),
+                contentPadding = PaddingValues(bottom = 40.dp),
+            ) {
             item { AppHeader(page, appeared) }
 
             item {
@@ -127,7 +131,7 @@ fun AppScreen(
             if (page.screenshots.isNotEmpty()) {
                 item {
                     Spacer(Modifier.height(24.dp))
-                    ScreenshotStrip(page.screenshots) { viewer = it }
+                    ScreenshotStrip(page.screenshots, wide) { viewer = it }
                 }
             }
 
@@ -187,6 +191,7 @@ fun AppScreen(
                     )
                     SiteBadges(page.sources.ifEmpty { listOf(card.site) }, 16.dp)
                 }
+            }
             }
         }
     }
@@ -304,6 +309,7 @@ private fun PrimaryAction(
 
     Column(
         Modifier
+            .widthIn(max = 560.dp)
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
             .animateContentSize(),
@@ -364,15 +370,16 @@ private fun NoFilesCard() {
 // ---------------------------------------------------------------- скриншоты
 
 @Composable
-private fun ScreenshotStrip(shots: List<String>, onOpen: (Int) -> Unit) {
+private fun ScreenshotStrip(shots: List<String>, wide: Boolean, onOpen: (Int) -> Unit) {
     val pager = rememberPagerState(pageCount = { shots.size })
 
     Column {
         HorizontalPager(
             state = pager,
+            pageSize = if (wide) PageSize.Fixed(460.dp) else PageSize.Fill,
             contentPadding = PaddingValues(horizontal = 20.dp),
             pageSpacing = 10.dp,
-            modifier = Modifier.fillMaxWidth().height(190.dp),
+            modifier = Modifier.fillMaxWidth().height(if (wide) 300.dp else 190.dp),
         ) { i ->
             AsyncImage(
                 model = shots[i],

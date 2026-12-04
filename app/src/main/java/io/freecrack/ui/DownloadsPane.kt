@@ -42,12 +42,13 @@ fun DownloadsPane(tasks: List<DownloadTask>, onInstall: (File) -> Unit) {
     val ctx = LocalContext.current
 
     Crossfade(targetState = tasks.isEmpty(), label = "downloads-empty") { empty ->
-        if (empty) {
-            EmptyBox("Пока ничего не качается")
-            return@Crossfade
-        }
+        CenteredContent(maxWidth = 820.dp) {
+            if (empty) {
+                EmptyBox("Пока ничего не качается")
+                return@CenteredContent
+            }
 
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             items(tasks, key = { it.id }) { t ->
                 val progress by animateFloatAsState(
                     targetValue = t.progress,
@@ -159,6 +160,7 @@ fun DownloadsPane(tasks: List<DownloadTask>, onInstall: (File) -> Unit) {
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 ) { Text("Убрать завершённые") }
                 Spacer(Modifier.height(24.dp))
+            }
             }
         }
     }

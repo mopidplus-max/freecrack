@@ -38,13 +38,14 @@ fun SettingsPane(onEasyApkCheck: () -> Unit) {
         runCatching {
             @Suppress("DEPRECATION")
             ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName
-        }.getOrNull() ?: "0.4"
+        }.getOrNull() ?: "0.8"
     }
 
-    LazyColumn(
-        Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+    CenteredContent(maxWidth = 760.dp) {
+        LazyColumn(
+            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
         item { Spacer(Modifier.height(4.dp)) }
 
         item {
@@ -159,6 +160,7 @@ fun SettingsPane(onEasyApkCheck: () -> Unit) {
         }
 
         item { Spacer(Modifier.height(30.dp)) }
+        }
     }
 }
 

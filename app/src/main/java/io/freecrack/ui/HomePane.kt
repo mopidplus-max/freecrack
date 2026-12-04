@@ -19,10 +19,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -69,7 +73,9 @@ import io.freecrack.core.Site
 @Composable
 fun HomePane(vm: MainViewModel, onOpen: (AppGroup) -> Unit) {
     val clipboard = LocalClipboardManager.current
-    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    val columns = catalogColumns()
+    val grid = columns > 1
 
     val found = vm.visible
     val shown = vm.catalogShown
@@ -80,7 +86,7 @@ fun HomePane(vm: MainViewModel, onOpen: (AppGroup) -> Unit) {
 
     val nearEnd by remember {
         derivedStateOf {
-            val info = listState.layoutInfo
+            val info = gridState.layoutInfo
             val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
             info.totalItemsCount > 0 && last >= info.totalItemsCount - 5
         }
@@ -90,39 +96,42 @@ fun HomePane(vm: MainViewModel, onOpen: (AppGroup) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            value = vm.query,
-            onValueChange = vm::onQuery,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(top = 6.dp),
-            placeholder = { Text("Название игры или программы") },
-            singleLine = true,
-            shape = RoundedCornerShape(18.dp),
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { vm.search() }),
-            trailingIcon = {
-                if (vm.query.isNotBlank() || vm.results.isNotEmpty()) {
-                    IconButton(onClick = vm::clearSearch) {
-                        Icon(Icons.Default.Close, "Очистить")
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            OutlinedTextField(
+                value = vm.query,
+                onValueChange = vm::onQuery,
+                modifier = Modifier
+                    .widthIn(max = 760.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 6.dp),
+                placeholder = { Text("Название игры или программы") },
+                singleLine = true,
+                shape = RoundedCornerShape(18.dp),
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { vm.search() }),
+                trailingIcon = {
+                    if (vm.query.isNotBlank() || vm.results.isNotEmpty()) {
+                        IconButton(onClick = vm::clearSearch) {
+                            Icon(Icons.Default.Close, "Очистить")
+                        }
+                    } else {
+                        Text(
+                            "вставить",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clickable {
+                                    val text = clipboard.getText()?.text?.trim().orEmpty()
+                                    if (text.startsWith("http")) vm.openLink(text) else vm.search()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
                     }
-                } else {
-                    Text(
-                        "вставить",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clickable {
-                                val text = clipboard.getText()?.text?.trim().orEmpty()
-                                if (text.startsWith("http")) vm.openLink(text) else vm.search()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
-            },
-        )
+                },
+            )
+        }
 
         Spacer(Modifier.height(8.dp))
 
@@ -132,7 +141,7 @@ fun HomePane(vm: MainViewModel, onOpen: (AppGroup) -> Unit) {
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(vm.availableSites, key = { it.id }) { site ->
+            rowItems(vm.availableSites, key = { it.id }) { site ->
                 SiteFilter(site, site !in vm.muted) { vm.toggleSite(site) }
             }
         }
@@ -156,12 +165,14 @@ fun HomePane(vm: MainViewModel, onOpen: (AppGroup) -> Unit) {
 
         if (found.isNotEmpty()) {
             // режим поиска: только результаты
-            LazyColumn(
-                state = listState,
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                state = gridState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
                         "Найдено: ${found.size}",
                         style = MaterialTheme.typography.labelMedium,
@@ -169,30 +180,33 @@ fun HomePane(vm: MainViewModel, onOpen: (AppGroup) -> Unit) {
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                 }
-                items(found, key = { it.key }) { group ->
-                    CardRow(group, Modifier.animateItem(), onClick = { onOpen(group) })
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                gridItems(found, key = { it.key }) { group ->
+                    CatalogCell(
+                        group = group,
+                        grid = grid,
+                        modifier = Modifier.animateItem(),
+                        onClick = { onOpen(group) },
                     )
                 }
             }
             return@Column
         }
 
-        LazyColumn(
-            state = listState,
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            state = gridState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (vm.query.isBlank() && vm.history.isNotEmpty()) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     Spacer(Modifier.height(6.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(vm.history) { q ->
+                        rowItems(vm.history) { q ->
                             SuggestionChip(
                                 onClick = { vm.searchFor(q) },
                                 label = { Text(q, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -203,7 +217,7 @@ fun HomePane(vm: MainViewModel, onOpen: (AppGroup) -> Unit) {
             }
 
             if (shown.isNotEmpty()) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     Spacer(Modifier.height(10.dp))
                     SectionTitle("Популярное")
                     Spacer(Modifier.height(10.dp))
@@ -212,9 +226,9 @@ fun HomePane(vm: MainViewModel, onOpen: (AppGroup) -> Unit) {
                 }
             }
 
-            item { FiltersRow(vm) }
+            item(span = { GridItemSpan(maxLineSpan) }) { FiltersRow(vm) }
 
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -235,16 +249,17 @@ fun HomePane(vm: MainViewModel, onOpen: (AppGroup) -> Unit) {
                 }
             }
 
-            items(shown, key = { it.key }) { group ->
-                CardRow(group, Modifier.animateItem(), onClick = { onOpen(group) })
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
+            gridItems(shown, key = { it.key }) { group ->
+                CatalogCell(
+                    group = group,
+                    grid = grid,
+                    modifier = Modifier.animateItem(),
+                    onClick = { onOpen(group) },
                 )
             }
 
             if (vm.catalogLoading) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     Box(
                         Modifier.fillMaxWidth().padding(24.dp),
                         contentAlignment = Alignment.Center,
@@ -255,8 +270,41 @@ fun HomePane(vm: MainViewModel, onOpen: (AppGroup) -> Unit) {
             }
 
             if (shown.isEmpty() && !vm.catalogLoading) {
-                item { EmptyBox("Здесь пока пусто", Modifier.height(220.dp)) }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    EmptyBox("Здесь пока пусто", Modifier.height(220.dp))
+                }
             }
+        }
+    }
+}
+
+/**
+ * Одна карточка каталога. На телефоне — строка с разделителем, на планшете —
+ * карточка в сетке: две-четыре колонки вместо одной растянутой строки.
+ */
+@Composable
+private fun CatalogCell(
+    group: AppGroup,
+    grid: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    if (grid) {
+        CardRow(
+            group = group,
+            modifier = modifier
+                .padding(8.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer),
+            onClick = onClick,
+        )
+    } else {
+        Column {
+            CardRow(group, modifier, onClick = onClick)
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
         }
     }
 }
@@ -298,7 +346,7 @@ private fun FiltersRow(vm: MainViewModel) {
                         label = { Text("Все жанры") },
                     )
                 }
-                items(vm.genres) { g ->
+                rowItems(vm.genres) { g ->
                     FilterChip(
                         selected = vm.genre == g,
                         onClick = { vm.chooseGenre(g) },
@@ -341,7 +389,7 @@ private fun PopularRow(groups: List<AppGroup>, onOpen: (AppGroup) -> Unit) {
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(groups, key = { "pop-" + it.key }) { group ->
+        rowItems(groups, key = { "pop-" + it.key }) { group ->
             Column(
                 Modifier
                     .width(84.dp)

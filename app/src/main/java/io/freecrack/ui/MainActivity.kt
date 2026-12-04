@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,6 +41,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -48,6 +51,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -206,6 +212,11 @@ private fun Root(
     BackHandler(enabled = vm.opened != null) { vm.close() }
     BackHandler(enabled = vm.opened == null && tab != 0) { tab = 0 }
 
+    val rail = useNavigationRail()
+    val activeDownloads = tasks.count {
+        it.state == TaskState.RUNNING || it.state == TaskState.RESOLVING
+    }
+
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -224,60 +235,94 @@ private fun Root(
                 )
             },
             bottomBar = {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                    val activeDownloads = tasks.count {
-                        it.state == TaskState.RUNNING || it.state == TaskState.RESOLVING
+                if (!rail) {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                        NavigationBarItem(
+                            selected = tab == 0,
+                            onClick = { tab = 0; vm.clearError() },
+                            icon = { Icon(Icons.Default.Home, null) },
+                            label = { Text("Главная") },
+                            colors = NavigationBarItemDefaults.colors(
+                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                            ),
+                        )
+                        NavigationBarItem(
+                            selected = tab == 1,
+                            onClick = { tab = 1 },
+                            icon = { Icon(Icons.Default.KeyboardArrowDown, null) },
+                            label = {
+                                Text(if (activeDownloads > 0) "Загрузки $activeDownloads" else "Загрузки")
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                            ),
+                        )
+                        NavigationBarItem(
+                            selected = tab == 2,
+                            onClick = { tab = 2 },
+                            icon = { Icon(Icons.Default.Settings, null) },
+                            label = { Text("Настройки") },
+                            colors = NavigationBarItemDefaults.colors(
+                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                            ),
+                        )
                     }
-
-                    NavigationBarItem(
-                        selected = tab == 0,
-                        onClick = { tab = 0; vm.clearError() },
-                        icon = { Icon(Icons.Default.Home, null) },
-                        label = { Text("Главная") },
-                        colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                        ),
-                    )
-                    NavigationBarItem(
-                        selected = tab == 1,
-                        onClick = { tab = 1 },
-                        icon = { Icon(Icons.Default.KeyboardArrowDown, null) },
-                        label = {
-                            Text(if (activeDownloads > 0) "Загрузки $activeDownloads" else "Загрузки")
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                        ),
-                    )
-                    NavigationBarItem(
-                        selected = tab == 2,
-                        onClick = { tab = 2 },
-                        icon = { Icon(Icons.Default.Settings, null) },
-                        label = { Text("Настройки") },
-                        colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                        ),
-                    )
                 }
             },
         ) { pad ->
-            AnimatedContent(
-                targetState = tab,
-                transitionSpec = {
-                    val dir = if (targetState > initialState) 1 else -1
-                    val spec = tween<IntOffset>(320, easing = FastOutSlowInEasing)
-                    (slideInHorizontally(spec) { it / 6 * dir } + fadeIn(tween(220)))
-                        .togetherWith(
-                            slideOutHorizontally(spec) { -it / 6 * dir } + fadeOut(tween(150))
+            Row(Modifier.padding(pad).fillMaxSize()) {
+                // на большом экране вкладки уезжают в рельсу слева
+                if (rail) {
+                    NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                        Spacer(Modifier.height(8.dp))
+                        NavigationRailItem(
+                            selected = tab == 0,
+                            onClick = { tab = 0; vm.clearError() },
+                            icon = { Icon(Icons.Default.Home, null) },
+                            label = { Text("Главная") },
+                            colors = NavigationRailItemDefaults.colors(
+                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                            ),
                         )
-                },
-                modifier = Modifier.padding(pad).fillMaxSize(),
-                label = "tabs",
-            ) { t ->
-                when (t) {
-                    0 -> HomePane(vm, onOpen = vm::open)
-                    1 -> DownloadsPane(tasks) { installRequest.value = it }
-                    else -> SettingsPane(onEasyApkCheck = vm::requestEasyApkCheck)
+                        NavigationRailItem(
+                            selected = tab == 1,
+                            onClick = { tab = 1 },
+                            icon = { DownloadsIcon(activeDownloads) },
+                            label = { Text("Загрузки") },
+                            colors = NavigationRailItemDefaults.colors(
+                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                            ),
+                        )
+                        NavigationRailItem(
+                            selected = tab == 2,
+                            onClick = { tab = 2 },
+                            icon = { Icon(Icons.Default.Settings, null) },
+                            label = { Text("Настройки") },
+                            colors = NavigationRailItemDefaults.colors(
+                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                            ),
+                        )
+                    }
+                }
+
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = {
+                        val dir = if (targetState > initialState) 1 else -1
+                        val spec = tween<IntOffset>(320, easing = FastOutSlowInEasing)
+                        (slideInHorizontally(spec) { it / 6 * dir } + fadeIn(tween(220)))
+                            .togetherWith(
+                                slideOutHorizontally(spec) { -it / 6 * dir } + fadeOut(tween(150))
+                            )
+                    },
+                    modifier = Modifier.weight(1f).fillMaxSize(),
+                    label = "tabs",
+                ) { t ->
+                    when (t) {
+                        0 -> HomePane(vm, onOpen = vm::open)
+                        1 -> DownloadsPane(tasks) { installRequest.value = it }
+                        else -> SettingsPane(onEasyApkCheck = vm::requestEasyApkCheck)
+                    }
                 }
             }
         }
@@ -352,6 +397,17 @@ private fun Root(
 // ---------------------------------------------------------------- установка
 
 @Composable
+private fun DownloadsIcon(count: Int) {
+    if (count > 0) {
+        BadgedBox(badge = { Badge { Text("$count") } }) {
+            Icon(Icons.Default.KeyboardArrowDown, null)
+        }
+    } else {
+        Icon(Icons.Default.KeyboardArrowDown, null)
+    }
+}
+
+@Composable
 private fun InstallDialog(file: File, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     val ctx = LocalContext.current
     var info by remember(file) { mutableStateOf<ApkInfo?>(null) }
@@ -365,6 +421,7 @@ private fun InstallDialog(file: File, onDismiss: () -> Unit, onConfirm: () -> Un
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.widthIn(max = 560.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = {
             Text(
